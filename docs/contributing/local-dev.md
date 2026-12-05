@@ -63,7 +63,8 @@ backend that the Convex CLI downloads and runs for you.
 7. `pnpm tagging:check`
 8. `pnpm content:check`
 9. `pnpm content:history`
-10. `pnpm build`
+10. `pnpm css-frameworks:check`
+11. `pnpm build`
 
 CI runs the same list, so a green local gate means a green CI. Run the gate
 before you push, not after CI tells you.

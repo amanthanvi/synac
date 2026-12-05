@@ -71,6 +71,10 @@ jobs:
         env:
           SYNAC_ASSIGNMENTS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
 
+      # Blocks Tailwind/Emotion @import and @tailwind directives in stylesheets.
+      - name: CSS framework ban
+        run: pnpm css-frameworks:check
+
       - name: Build
         run: pnpm build
 
