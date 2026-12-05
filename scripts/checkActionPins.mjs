@@ -12,11 +12,16 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const workflowsDir = join(repoRoot, '.github', 'workflows');
 
-/** `uses: owner/name[/path]@<40-hex> # tag` */
+/** Bound hung `git ls-remote` calls so a stalled GitHub cannot freeze the gate. */
+const LS_REMOTE_TIMEOUT_MS = 30_000;
+
+/**
+ * `uses: owner/name[/path]@<40-hex> # tag [rest]`
+ * Accepts optional quotes around the action@sha value and trailing comment text.
+ */
 const USES_LINE =
-  /^(\s*)uses:\s*([^@\s#]+)@([0-9a-f]{40})\s*(?:#\s*(\S+))?\s*$/i;
+  /^(\s*)uses:\s*['"]?([^@\s#'"]+)@([0-9a-f]{40})['"]?\s*(?:#\s*(\S+)(?:\s+.*)?)?\s*$/i;
 
 /**
  * @typedef {{ file: string, line: number, action: string, repo: string, sha: string, tag: string | null, raw: string }} ActionPin
@@ -100,27 +105,44 @@ export function parseLsRemoteTags(remoteOutput) {
  */
 export function fetchActionTags(repo) {
   const url = `https://github.com/${repo}.git`;
-  const output = execFileSync(
-    'git',
-    ['ls-remote', '--tags', url],
-    { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
-  );
-  return parseLsRemoteTags(output);
+  try {
+    const output = execFileSync(
+      'git',
+      ['ls-remote', '--tags', url],
+      {
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+        timeout: LS_REMOTE_TIMEOUT_MS,
+      },
+    );
+    return parseLsRemoteTags(output);
+  } catch (error) {
+    const err = /** @type {NodeJS.ErrnoException & { killed?: boolean; status?: number | null }} */ (
+      error
+    );
+    if (err.killed || err.code === 'ETIMEDOUT') {
+      throw new Error(
+        `Timed out after ${LS_REMOTE_TIMEOUT_MS / 1000}s fetching tags for ${repo} from ${url}. Retry when GitHub is reachable.`,
+      );
+    }
+    throw error;
+  }
 }
 
 /**
  * @param {ActionPin[]} pins
  * @param {(repo: string) => Map<string, string>} loadTags
+ * @param {string} [pathRoot] root used to print relative paths in problems
  * @returns {string[]}
  */
-export function findPinProblems(pins, loadTags) {
+export function findPinProblems(pins, loadTags, pathRoot = repoRoot) {
   /** @type {Map<string, Map<string, string>>} */
   const cache = new Map();
   /** @type {string[]} */
   const problems = [];
 
   for (const pin of pins) {
-    const where = `${relative(repoRoot, pin.file)}:${pin.line}`;
+    const where = `${relative(pathRoot, pin.file)}:${pin.line}`;
     if (!pin.tag) {
       problems.push(
         `${where}: SHA-pinned action has no release comment. Add \`# <tag>\` that names the release for this commit. Example: \`uses: ${pin.action}@${pin.sha} # v1.2.3\`.`,
@@ -146,7 +168,10 @@ export function findPinProblems(pins, loadTags) {
         .filter(([, sha]) => sha === pin.sha)
         .map(([tag]) => tag)
         // Prefer precise versions (v7.0.1) over moving majors (v7).
-        .sort((a, b) => b.split('.').length - a.split('.').length || a.localeCompare(b));
+        .sort(
+          (a, b) =>
+            b.split('.').length - a.split('.').length || a.localeCompare(b),
+        );
       const actual =
         actualTags.length > 0
           ? `This SHA is tagged ${actualTags.map((t) => `\`${t}\``).join(', ')}.`
@@ -178,7 +203,7 @@ export function checkActionPins(
   for (const file of files) {
     pins.push(...parseActionPins(file, readFileSync(file, 'utf8')));
   }
-  return findPinProblems(pins, loadTags);
+  return findPinProblems(pins, loadTags, root);
 }
 
 function main() {
