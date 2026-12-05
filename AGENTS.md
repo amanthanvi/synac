@@ -34,11 +34,11 @@ Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (pro
 | Rule | Enforced by |
 | --- | --- |
 | No client Convex hooks (`convex/react`) | `apps/web/eslint.boundaries.mjs` |
-| No CSS frameworks (Tailwind / styled-components / Emotion) | `apps/web/eslint.boundaries.mjs` |
+| No CSS frameworks (Tailwind / styled-components / Emotion) | `apps/web/eslint.boundaries.mjs` (JS) + `pnpm css-frameworks:check` (CSS) |
 
 ## Golden commands
 
-- Full verification gate: `pnpm gate`. It runs, in order: `lint`, `lint:convex`, `format`, `typecheck`, `typecheck:convex`, `test`, `tagging:check`, `content:check`, `content:history`, `build`.
+- Full verification gate: `pnpm gate`. It runs, in order: `lint`, `lint:convex`, `format`, `typecheck`, `typecheck:convex`, `test`, `tagging:check`, `content:check`, `content:history`, `css-frameworks:check`, `build`.
 - End-to-end suite: `pnpm --filter @synac/e2e test:e2e`. It needs a running local stack and is not part of `pnpm gate`.
 - Content validation: `pnpm content:check`
 - Convex tests: `pnpm test:convex`
