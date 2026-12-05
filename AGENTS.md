@@ -4,7 +4,7 @@ Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (pro
 
 ## Stack
 
-- Web: Next.js App Router + TypeScript (`apps/web`), server-first, no client Convex hooks
+- Web: Next.js App Router + TypeScript (`apps/web`), server-first
 - Backend: Convex (`convex/`) — read-only public queries + service-key-guarded runtime mutations
 - Content: `content/` is the source of truth; compiled + synced by `tools/content`
 - Ingest: `tools/ingest` adapters run in GitHub Actions and open PRs
@@ -25,10 +25,16 @@ Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (pro
 - Never hand-edit `content/generated/**` — regenerate via `pnpm ingest` or curate via `content/overrides/**`.
 - Convex code follows `convex/_generated/ai/guidelines.md`: validators on every function, indexed queries only (no `.filter()`), bounded reads, `internal*` for private functions.
 - No TS suppression (`as any`, `@ts-ignore`, `@ts-expect-error`, `as never`).
-- No CSS frameworks (Tailwind/styled-components/etc). CSS Modules only.
 - There is no auth surface; do not add accounts, sessions, or admin routes.
 - `convex/` and `tests/convex/` are linted by `pnpm lint:convex` and typechecked by `pnpm typecheck:convex`. New Convex code must pass both.
 - `tsconfig.base.json` enables `noUncheckedIndexedAccess`, `noImplicitOverride`, and `noFallthroughCasesInSwitch`. Narrow an index access before you use it; do not reach for a suppression.
+
+## Enforced rules
+
+| Rule | Enforced by |
+| --- | --- |
+| No client Convex hooks (`convex/react`) | `apps/web/eslint.boundaries.mjs` |
+| No CSS frameworks (Tailwind / styled-components / Emotion) | `apps/web/eslint.boundaries.mjs` |
 
 ## Golden commands
 

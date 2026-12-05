@@ -2,6 +2,8 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTs from 'eslint-config-next/typescript';
 
+import { synacWebBoundaryRules } from './eslint.boundaries.mjs';
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -12,6 +14,8 @@ const eslintConfig = defineConfig([
     'out/**',
     'build/**',
     'next-env.d.ts',
+    // Lint only from `pnpm test:web-boundaries`; keep package `lint` clean.
+    'src/fixtures/web-boundaries/**',
   ]),
   {
     rules: {
@@ -28,6 +32,7 @@ const eslintConfig = defineConfig([
           ignoreRestSiblings: true,
         },
       ],
+      ...synacWebBoundaryRules,
     },
   },
 ]);
