@@ -2,6 +2,8 @@ import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import { synacSuppressionRules } from './eslint.suppressions.mjs';
+
 /**
  * Root flat config. It lints `convex/`, `tests/`, `tools/*`, `packages/*`, and
  * the repository's own scripts. `apps/web` has its own config that composes
@@ -22,6 +24,8 @@ export default tseslint.config(
       '**/_generated/**',
       'apps/web/**',
       'experiments/**',
+      // Lint only from `pnpm test:ts-suppressions`; keep package `lint` clean.
+      'tools/content/src/fixtures/ts-suppressions/**',
     ],
   },
   js.configs.recommended,
@@ -95,9 +99,7 @@ export default tseslint.config(
           ignoreRestSiblings: true,
         },
       ],
-      // The repository bans TypeScript suppression outright.
-      '@typescript-eslint/ban-ts-comment': 'error',
-      '@typescript-eslint/no-explicit-any': 'error',
+      ...synacSuppressionRules,
     },
   },
 );
