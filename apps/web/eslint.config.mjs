@@ -15,7 +15,8 @@ const eslintConfig = defineConfig([
     'build/**',
     'next-env.d.ts',
     // Lint only from `pnpm test:web-boundaries`; keep package `lint` clean.
-    'src/fixtures/web-boundaries/**',
+    // Kept outside `src/` so Next typecheck / Vercel build never see it.
+    'eslint-fixtures/**',
   ]),
   {
     rules: {

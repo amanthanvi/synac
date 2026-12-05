@@ -7,7 +7,7 @@ import { test } from 'node:test';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = join(
   repoRoot,
-  'apps/web/src/fixtures/web-boundaries/forbidden.tsx',
+  'apps/web/eslint-fixtures/web-boundaries/forbidden.tsx',
 );
 
 test('web eslint rejects convex/react and styled-components imports', () => {
@@ -19,7 +19,7 @@ test('web eslint rejects convex/react and styled-components imports', () => {
       'exec',
       'eslint',
       '--no-ignore',
-      'src/fixtures/web-boundaries/forbidden.tsx',
+      'eslint-fixtures/web-boundaries/forbidden.tsx',
     ],
     {
       cwd: repoRoot,
