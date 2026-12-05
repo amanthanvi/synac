@@ -46,3 +46,6 @@ experiments/tagging/production-backfill/recovery-source-controls/*.json.draft
 experiments/tagging/synthetic-reference/reviewed-controls/*.json.draft
 
 .vercel
+
+**/tmp-forbidden-boundaries.tsx
+**/tmp-forbidden-require.ts
