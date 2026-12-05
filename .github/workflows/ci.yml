@@ -20,7 +20,7 @@ jobs:
       SYNAC_RATE_LIMIT_SALT: ci-placeholder-salt
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -70,6 +70,10 @@ jobs:
         run: pnpm content:check && pnpm content:history
         env:
           SYNAC_ASSIGNMENTS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+      # Catches Dependabot/agent SHA bumps that leave the old `# <tag>` label.
+      - name: Action pin comments
+        run: pnpm action-pins:check
 
       - name: Build
         run: pnpm build
