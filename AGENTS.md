@@ -33,7 +33,7 @@ Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (pro
 
 | Rule | Enforced by |
 | --- | --- |
-| No `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, or `as never` | `eslint.suppressions.mjs` via root + `apps/web` eslint |
+| No `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, or `as never` | `eslint.suppressions.mjs` via root + `apps/web` + `apps/e2e` eslint |
 
 ## Golden commands
 

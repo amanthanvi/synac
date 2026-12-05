@@ -24,8 +24,6 @@ export default tseslint.config(
       '**/_generated/**',
       'apps/web/**',
       'experiments/**',
-      // Lint only from `pnpm test:ts-suppressions`; keep package `lint` clean.
-      'tools/content/src/fixtures/ts-suppressions/**',
     ],
   },
   js.configs.recommended,

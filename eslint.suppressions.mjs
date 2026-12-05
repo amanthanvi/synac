@@ -1,7 +1,10 @@
 /**
- * Shared TypeScript-suppression bans for the root flat config and apps/web.
+ * Shared TypeScript-suppression bans for root, apps/web, and apps/e2e.
  * AGENTS used to restate these in prose; the lint is the rule.
  */
+const neverMessage =
+  'Do not use `as never` or `<never>…`. Narrow with a type guard, a typed API, or a real union member instead of suppressing.';
+
 export const synacSuppressionRules = {
   // Ban every @ts-* directive that hides errors. `true` means disallow.
   '@typescript-eslint/ban-ts-comment': [
@@ -18,8 +21,11 @@ export const synacSuppressionRules = {
     'error',
     {
       selector: "TSAsExpression[typeAnnotation.type='TSNeverKeyword']",
-      message:
-        'Do not use `as never`. Narrow with a type guard, a typed API, or a real union member instead of suppressing.',
+      message: neverMessage,
+    },
+    {
+      selector: "TSTypeAssertion[typeAnnotation.type='TSNeverKeyword']",
+      message: neverMessage,
     },
   ],
 };

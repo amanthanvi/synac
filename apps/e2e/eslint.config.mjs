@@ -2,6 +2,8 @@ import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import { synacSuppressionRules } from '../../eslint.suppressions.mjs';
+
 export default tseslint.config(
   { ignores: ['test-results/**', 'playwright-report/**', 'node_modules/**'] },
   js.configs.recommended,
@@ -22,8 +24,7 @@ export default tseslint.config(
   {
     rules: {
       'no-console': 'off',
-      '@typescript-eslint/ban-ts-comment': 'error',
-      '@typescript-eslint/no-explicit-any': 'error',
+      ...synacSuppressionRules,
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
