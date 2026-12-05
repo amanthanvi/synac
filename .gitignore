@@ -46,3 +46,10 @@ experiments/tagging/production-backfill/recovery-source-controls/*.json.draft
 experiments/tagging/synthetic-reference/reviewed-controls/*.json.draft
 
 .vercel
+
+# Temporary eslint probes from scripts/checkTsSuppressions.test.mjs
+**/.tmp-ts-suppressions-*/
+
+# Temporary eslint probes from scripts/checkTsSuppressions.test.mjs
+**/tmp-forbidden-suppressions.ts
+**/.tmp-ts-suppressions-*/
