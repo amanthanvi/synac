@@ -15,6 +15,23 @@ export default function robots(): MetadataRoute.Robots {
           'Google-Extended',
           'PerplexityBot',
           'Bytespider',
+          // Meta's AI crawlers. facebookexternalhit builds link previews for
+          // shared pages, so it stays allowed.
+          'meta-externalagent',
+          'meta-webindexer',
+        ],
+        disallow: '/',
+      },
+      {
+        // SEO backlink and brand-monitoring crawlers, not search engines.
+        // Awario documents AwarioSmartBot and AwarioRssBot, but crawls as
+        // AwarioBot.
+        userAgent: [
+          'SERankingBacklinksBot',
+          'SemrushBot',
+          'AwarioBot',
+          'AwarioSmartBot',
+          'AwarioRssBot',
         ],
         disallow: '/',
       },

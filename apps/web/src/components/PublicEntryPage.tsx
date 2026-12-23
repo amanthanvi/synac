@@ -1,6 +1,5 @@
 import { senseAnchorId } from '@synac/shared';
 import { headers } from 'next/headers';
-import Link from 'next/link';
 import { Fragment } from 'react';
 
 import { EntryRelationLink } from '@/components/EntryRelationLink';
@@ -8,6 +7,7 @@ import { Markdown } from '@/components/Markdown';
 import { SenseNav } from '@/components/SenseNav';
 import { SensePermalink } from '@/components/SensePermalink';
 import { TypeMarker } from '@/components/ui/TypeMarker';
+import { Link } from '@/components/ui/Link';
 import styles from '@/app/_styles/Entry.module.css';
 import type {
   EntryType,

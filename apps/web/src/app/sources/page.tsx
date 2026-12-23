@@ -1,9 +1,9 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 
 import { readSources } from '@/lib/convex';
 import { formatDate } from '@/lib/dates';
 import { PageHeader } from '@/components/PageHeader';
+import { Link } from '@/components/ui/Link';
 
 import layoutStyles from '../_styles/Layout.module.css';
 import styles from '../_styles/Tags.module.css';

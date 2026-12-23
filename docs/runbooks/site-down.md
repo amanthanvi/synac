@@ -15,6 +15,8 @@
    production and has no fallback, so the app fails without it. The Convex
    deployment needs `SYNAC_CONVEX_SERVICE_KEY` set to the same value as the
    web app.
+6. A `429` or `403` with an `x-vercel-mitigated` header comes from the Vercel
+   Firewall, not the app. See `docs/runbooks/crawler-cost.md`.
 
 ## Mitigation
 

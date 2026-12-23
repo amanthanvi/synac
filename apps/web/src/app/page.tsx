@@ -1,10 +1,10 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 
 import { readRecentEntries } from '@/lib/convex';
 import { formatDate } from '@/lib/dates';
 import { EntryRow, EntryRowList } from '@/components/EntryRow';
 import { SearchForm } from '@/components/SearchForm';
+import { Link } from '@/components/ui/Link';
 
 import styles from './page.module.css';
 

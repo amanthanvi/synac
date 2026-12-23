@@ -6,6 +6,10 @@ The website also has an in-app changelog at `/changelog`. That view is curated f
 
 ## Unreleased
 
+- Pages no longer prefetch the links they show, so a page view sends far fewer
+  requests.
+- `robots.txt` disallows Meta's AI crawlers and three SEO and brand-monitoring
+  crawlers. Search engines and link previews keep their access.
 - Vercel Web Analytics counts page views in aggregate, without cookies, with
   the same query-string removal and Global Privacy Control opt-out as Speed
   Insights. The privacy policy lists what Vercel receives.
