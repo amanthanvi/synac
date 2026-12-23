@@ -1,7 +1,7 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 
 import { PageHeader } from '@/components/PageHeader';
+import { Link } from '@/components/ui/Link';
 
 import layoutStyles from '../_styles/Layout.module.css';
 import proseStyles from '../_styles/Prose.module.css';

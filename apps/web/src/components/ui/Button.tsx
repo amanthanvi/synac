@@ -1,6 +1,6 @@
-import Link from 'next/link';
 import type { ButtonHTMLAttributes, ComponentProps } from 'react';
 
+import { Link } from '@/components/ui/Link';
 import styles from './Button.module.css';
 
 type ButtonVariant = 'primary' | 'ghost';

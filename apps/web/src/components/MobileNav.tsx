@@ -1,11 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { Link } from '@/components/ui/Link';
 import { isCurrentNavPath } from '@/lib/nav';
 import styles from './MobileNav.module.css';
 

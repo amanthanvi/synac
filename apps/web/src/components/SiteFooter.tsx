@@ -1,5 +1,4 @@
-import Link from 'next/link';
-
+import { Link } from '@/components/ui/Link';
 import styles from './SiteFooter.module.css';
 
 export function SiteFooter() {

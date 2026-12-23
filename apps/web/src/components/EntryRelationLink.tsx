@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
 
 import { TypeMarker } from '@/components/ui/TypeMarker';
+import { Link } from '@/components/ui/Link';
 import styles from '@/app/_styles/Entry.module.css';
 
 type EntryRelationLinkProps = {

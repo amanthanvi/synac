@@ -1,5 +1,4 @@
-import Link from 'next/link';
-
+import { Link } from '@/components/ui/Link';
 import { MobileNav } from './MobileNav';
 import { NavLinks } from './NavLinks';
 import { SearchPalette } from './SearchPalette';
