@@ -9,9 +9,11 @@ of the eleven version-2 Tag contracts. Public examples can test contract
 following, structured decision quality, and sensitivity to case order; they
 cannot estimate unseen-corpus accuracy.
 
-Version 1 is preserved under `invalid-contract-v1/` and is ineligible for model
-selection. It exposed two contradictory anchors: the compiled
-`command-and-control` Entry is a non-cyber military definition, while
+Version 1 is ineligible for model selection. Its results are in
+[`invalid-contract-v1/results.md`](./invalid-contract-v1/results.md), and its
+inputs and raw outputs are in Git history at commit `58deafee7`. It exposed two
+contradictory anchors: the compiled `command-and-control` Entry is a non-cyber
+military definition, while
 `capability-vulnerability-management` substantively identifies CVEs. Version 2
 replaces them with `fallback-channels` (positive Threats and adversary behavior)
 and `vulnerability-assessment-and-management` (hard-negative NICE work wrapper).
