@@ -9,6 +9,6 @@
     "panel": "corepack pnpm --dir ../../../tools/content exec tsx ../../experiments/tagging/synthetic-reference/local-panel.ts",
     "target": "corepack pnpm --dir ../../../tools/content exec tsx ../../experiments/tagging/synthetic-reference/target-panel.ts",
     "format": "corepack pnpm --dir ../../../tools/content exec prettier ../../experiments/tagging/synthetic-reference --check --ignore-path ../../.prettierignore",
-    "check": "corepack pnpm run format && corepack pnpm run typecheck && corepack pnpm run test"
+    "check": "corepack pnpm run \"/^(format|typecheck|test)$/\""
   }
 }
