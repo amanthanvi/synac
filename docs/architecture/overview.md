@@ -64,7 +64,9 @@ is slower and returns the same slugs. This happens when functions without slug
 lists staged the content. The next sync schedules `sync:rebuildSlugLists`, which
 fills the lists from the stored entries, even if the content did not change. To
 run it by hand, pass the active `contentVersion` as `syncVersion`. It returns
-`{"ready": true}` once the lists are complete.
+`{"ready": true}` once the lists are complete. `sync:status` reports `listsReady`.
+The sync tool waits for it, so a build that does not finish fails the deploy
+workflow after the new content is active.
 
 ## Serving plane (Convex + Next.js)
 

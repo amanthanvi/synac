@@ -85,8 +85,16 @@ export function stripUndefined<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function isSyncConverged(status: { prunePending?: boolean }): boolean {
-  return status.prunePending !== true;
+/**
+ * Waits for the lists too, because the deploy drops the page cache after this,
+ * and pages cached before the lists are ready keep the slow route. Functions
+ * without lists do not report `listsReady`.
+ */
+export function isSyncConverged(status: {
+  prunePending?: boolean;
+  listsReady?: boolean;
+}): boolean {
+  return status.prunePending !== true && status.listsReady !== false;
 }
 
 export function isSyncCommitApplied(

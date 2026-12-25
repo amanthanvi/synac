@@ -224,6 +224,52 @@ describe('entry slug lists', () => {
     expect(second.page).toEqual(smallTerms.slice(1, 2));
   });
 
+  test('a rebuild with a wrong count reports it, and the next one can succeed', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    await dropSlugRows(t);
+    const setCount = (entryCount: number) =>
+      t.run(async (ctx) => {
+        const meta = await ctx.db.query('syncMeta').unique();
+        if (meta) await ctx.db.patch(meta._id, { entryCount });
+      });
+    const ready = async () =>
+      (await t.query(internal.sync.status, {}))?.listsReady;
+    const error = vi.spyOn(console, 'error').mockReturnValue();
+    await setCount(99);
+    await stageDataset(t, 'v1', small);
+    await runScheduled(t);
+    expect(error).toHaveBeenCalledOnce();
+    expect(await ready()).toBe(false);
+    expect((await readAll(t, 'TERM')).slugs).toEqual(smallTerms);
+
+    await setCount(small.entries.length);
+    await stageDataset(t, 'v1', small);
+    await runScheduled(t);
+    expect(await ready()).toBe(true);
+    expect(await readAll(t, 'TERM')).toEqual({ slugs: smallTerms, pages: 1 });
+  });
+
+  test('a position from before a rebuild starts the list over', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    const read = (cursor: string | null) =>
+      t.query(api.sitemap.entrySlugsPage, {
+        entryType: 'TERM',
+        paginationOpts: { numItems: 1, cursor },
+        expectedVersion: 'v1',
+      });
+    // The rows start at 0 and hold all three slugs, so none starts at 2.
+    expect(await read('slugs:2')).toMatchObject({
+      page: [],
+      contentVersion: 'v1',
+      generationChanged: true,
+    });
+    await dropSlugRows(t);
+    expect(await read('slugs:2')).toMatchObject({ generationChanged: true });
+    expect((await read(null)).generationChanged).toBe(false);
+  });
+
   test('two overlapping rebuilds do not repeat slugs', async () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
