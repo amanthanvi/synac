@@ -63,6 +63,11 @@ assignments, manifests, hashes, and aggregate reports enter Git.
 6. Merge through the normal content PR. Deployment stages and verifies the
    complete generation before the atomic activation described above.
 
+The compiler enforces three release limits: at least 30% of Entries carry a Tag,
+every published Tag has at least 25 Entries, and none has more than 5,000. The
+maximum is what the Tag pages can show, 100 pages of 50. The sync's 10,000-entry
+bound is only a looser check after deploy.
+
 Taxonomy v2 fails closed without a release assignment artifact. Changed Entry
 text invalidates its assignment hash. Removing a prior accepted pair requires
 a reviewed removal record. If inference or review fails, commit nothing; the
