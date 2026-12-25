@@ -1,7 +1,7 @@
 import { v, type Infer } from 'convex/values';
 import { internalMutation, internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
-import type { MutationCtx } from './_generated/server';
+import type { MutationCtx, QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { stablePayloadHash } from './lib/contentGeneration';
 import { buildBrowseListStep, hasBrowseLists } from './lib/browseLists';
@@ -143,7 +143,7 @@ const batchEnvelope = {
   batchHash: v.string(),
 };
 
-async function contentMeta(ctx: MutationCtx) {
+async function contentMeta(ctx: Pick<QueryCtx, 'db'>) {
   return await ctx.db
     .query('syncMeta')
     .withIndex('by_key', (q) => q.eq('key', 'content'))
@@ -782,13 +782,13 @@ export const rebuildSlugLists = internalMutation({
   handler: async (ctx, args) => {
     const meta = await contentMeta(ctx);
     if (meta?.contentVersion !== args.syncVersion) return { ready: false };
-    const ready = await rebuildSlugListsStep(
+    const step = await rebuildSlugListsStep(
       ctx,
       args.syncVersion,
       meta.entryCount,
     );
-    if (!ready) await scheduleSlugLists(ctx, args.syncVersion);
-    return { ready };
+    if (step === 'more') await scheduleSlugLists(ctx, args.syncVersion);
+    return { ready: step === 'done' };
   },
 });
 
@@ -918,9 +918,13 @@ export const pruneBatch = internalMutation({
 export const status = internalQuery({
   args: {},
   handler: async (ctx) => {
-    return await ctx.db
-      .query('syncMeta')
-      .withIndex('by_key', (q) => q.eq('key', 'content'))
-      .unique();
+    const meta = await contentMeta(ctx);
+    if (!meta) return null;
+    return {
+      ...meta,
+      /** `false` while readers of the active content use the slow route. */
+      listsReady:
+        !meta.contentVersion || (await hasSlugLists(ctx, meta.contentVersion)),
+    };
   },
 });

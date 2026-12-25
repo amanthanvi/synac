@@ -61,6 +61,16 @@ export const entrySlugsPage = query({
         generationChanged: false,
       };
     }
+    // A list cursor means nothing to the walk below, so the caller starts over.
+    if (position) {
+      return {
+        page: [],
+        isDone: true,
+        continueCursor: '',
+        contentVersion: generation.version,
+        generationChanged: true,
+      };
+    }
     const page = await ctx.db
       .query('entries')
       .withIndex('by_syncVersion_and_entryType_and_slug', (q) =>
