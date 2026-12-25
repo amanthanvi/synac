@@ -53,6 +53,11 @@ const CONTENT_TAG = 'content';
  * when the deploy's tag drop is missed. See docs/architecture/overview.md.
  */
 const CONTENT_TTL_SECONDS = 86_400;
+/**
+ * Anyone can fill the cache with made-up search text, and few readers type the
+ * same text twice, so those entries leave sooner.
+ */
+const TYPED_TEXT_TTL_SECONDS = 3_600;
 
 /**
  * Every content read goes through the Next data cache. The root layout reads
@@ -63,11 +68,12 @@ const CONTENT_TTL_SECONDS = 86_400;
 function cached<Args extends unknown[], Result>(
   name: string,
   run: (...args: Args) => Promise<Result>,
+  ttlSeconds: (...args: Args) => number = () => CONTENT_TTL_SECONDS,
 ): (...args: Args) => Promise<Result> {
   return (...args: Args) =>
     unstable_cache(() => run(...args), [name, JSON.stringify(args)], {
       tags: [CONTENT_TAG],
-      revalidate: CONTENT_TTL_SECONDS,
+      revalidate: ttlSeconds(...args),
     })();
 }
 
@@ -114,6 +120,8 @@ export const readBrowsePage = cache(
         query,
         tagSlug,
       }),
+    (_entryType, _letter, _page, _pageSize, _sort, query) =>
+      query ? TYPED_TEXT_TTL_SECONDS : CONTENT_TTL_SECONDS,
   ),
 );
 
@@ -134,6 +142,7 @@ export const readEntrySearch = cache(
         page,
         pageSize,
       }),
+    () => TYPED_TEXT_TTL_SECONDS,
   ),
 );
 
@@ -152,6 +161,7 @@ export const readSenseSearch = cache(
         page,
         pageSize,
       }),
+    () => TYPED_TEXT_TTL_SECONDS,
   ),
 );
 

@@ -81,7 +81,8 @@ Entries also expire after one day (`CONTENT_TTL_SECONDS` in
 page, or a 404 for an entry that now exists, survives a missed revalidate call.
 A shorter expiry repeats reads of content that has not changed. A longer one
 leaves a missed call visible for longer. The same limit covers preview
-deployments, whose separate cache the workflow never drops.
+deployments, whose separate cache the workflow never drops. Searches and typed
+filters expire after one hour, so that made-up text does not fill the cache.
 
 ## Ingest plane (GitHub Actions)
 
