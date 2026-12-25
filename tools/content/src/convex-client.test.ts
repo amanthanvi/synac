@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   createServer,
   type IncomingMessage,
@@ -9,10 +16,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
 
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
   callWithRetries,
+  connect,
   httpTransport,
   localTarget,
   redact,
@@ -34,6 +42,8 @@ type SeenRequest = {
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 async function serve(
@@ -151,6 +161,27 @@ describe('callWithRetries', () => {
     ).toEqual({ applied: false });
     expect(applied).toHaveLength(1);
     expect(server.requests[1]).toEqual(server.requests[0]);
+  });
+
+  test('repeats a call that is accepted but never fully answered', async () => {
+    const server = await serve((attempt, response) => {
+      if (attempt === 2) {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.write('{"status":');
+      } else if (attempt === 3) {
+        reply(response, 200, success({ applied: false }));
+      }
+    });
+    expect(
+      await callWithRetries(
+        httpTransport({ url: server.url, key: KEY }, 100),
+        'mutation',
+        'sync:upsertEntries',
+        {},
+        FAST,
+      ),
+    ).toEqual({ applied: false });
+    expect(server.requests).toHaveLength(3);
   });
 
   test('keeps trying through five unanswered attempts', async () => {
@@ -276,6 +307,18 @@ describe('localTarget', () => {
     });
   });
 
+  test('gives up on a backend that never answers', async () => {
+    const server = await serve(() => undefined);
+    const root = repoWith({
+      adminKey: KEY,
+      deploymentName: 'anonymous-agent',
+      ports: { cloud: server.port },
+    });
+    await expect(
+      localTarget(root, 'anonymous:anonymous-agent', 100),
+    ).rejects.toThrow(/timeout/);
+  });
+
   test('refuses a deployment it cannot identify', async () => {
     const server = await serve((_attempt, response) => {
       response.end('anonymous-other');
@@ -298,4 +341,62 @@ describe('localTarget', () => {
       localTarget(root, 'anonymous:anonymous-agent'),
     ).rejects.toThrow(/is not anonymous-agent/);
   });
+});
+
+describe('connect', () => {
+  /** A repository whose Convex CLI records its arguments and answers. */
+  function repoWithCli(url: string) {
+    const root = mkdtempSync(path.join(tmpdir(), 'synac-sync-'));
+    cleanups.push(() => {
+      rmSync(root, { recursive: true });
+    });
+    const bin = path.join(root, 'node_modules/convex/bin');
+    const log = path.join(root, 'calls.log');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, 'main.js'),
+      `const args = process.argv.slice(2);
+      require('node:fs').appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
+      console.log(JSON.stringify(args[0] === 'function-spec' ? { url: ${JSON.stringify(url)} } : 'from the CLI'));`,
+    );
+    return {
+      root,
+      cliCalls: () =>
+        existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [],
+    };
+  }
+
+  test('checks a deploy key over HTTP, then stays on HTTP', async () => {
+    const server = await serve((_attempt, response) => {
+      reply(response, 200, success('from HTTP'));
+    });
+    const { root, cliCalls } = repoWithCli(server.url);
+    vi.stubEnv('CONVEX_DEPLOY_KEY', KEY);
+    const transport = await connect({ repoRoot: root, prod: true });
+    expect(server.requests).toMatchObject([
+      { url: '/api/query', body: { path: 'sync:status' } },
+    ]);
+    expect(await transport('mutation', 'sync:begin', {})).toBe('from HTTP');
+    expect(cliCalls()).toEqual(['function-spec --prod']);
+  });
+
+  test('uses the CLI when the HTTP API refuses the key', async () => {
+    const server = await serve((_attempt, response) => {
+      reply(response, 403, { message: `refused ${KEY}` });
+    });
+    const { root, cliCalls } = repoWithCli(server.url);
+    vi.stubEnv('CONVEX_DEPLOY_KEY', KEY);
+    const warn = vi.spyOn(console, 'warn').mockReturnValue();
+    const transport = await connect({ repoRoot: root, prod: true });
+    expect(await transport('mutation', 'sync:begin', {})).toBe('from the CLI');
+    expect(cliCalls()).toEqual([
+      'function-spec --prod',
+      'run sync:begin {} --prod',
+    ]);
+    expect(server.requests.every(({ url }) => url === '/api/query')).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/HTTP 403/);
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain(SECRET);
+    // Two real waits between the refused attempts add six seconds.
+  }, 20_000);
 });

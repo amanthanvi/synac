@@ -35,7 +35,7 @@ async function callConvex<T>(
   kind: FunctionKind,
   fn: string,
   args: unknown,
-  options: { reconcile?: () => Promise<boolean> } = {},
+  options: Parameters<typeof callWithRetries>[4] = {},
 ): Promise<T> {
   return (await callWithRetries(transport, kind, fn, args, options)) as T;
 }
@@ -109,6 +109,8 @@ async function pushDataset(dataset: CompiledDataset): Promise<void> {
             'query',
             'sync:status',
             {},
+            // The commit retries around this, so keep its own retries short.
+            { noAnswerDelaysMs: [1_000, 2_000] },
           ),
           plan.syncVersion,
         ),

@@ -27,8 +27,9 @@ Content sync stages a complete, hash-bound generation while the prior
 generation remains active. Activation is one Convex mutation after exact
 batch, table, tag, and source counters match. A failed stage is safe to retry;
 if its content version is unchanged, the client resumes at the first
-unacknowledged batch. The client itself retries a dropped connection for about
-30 seconds per call before it fails. To abandon a stale pending generation, run
+unacknowledged batch. The client tries a call that gets no answer six times,
+with a 30-second limit on each try, so a dead connection fails a batch after
+about 3.5 minutes. To abandon a stale pending generation, run
 `npx convex run sync:abortPending '{"syncVersion":"<pending-version>"}' --prod`
 and wait until `sync:status` no longer reports `pending` before deploying a
 different generation.

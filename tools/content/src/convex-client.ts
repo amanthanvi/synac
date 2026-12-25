@@ -34,6 +34,10 @@ class NoAnswerError extends Error {}
 
 const NO_ANSWER_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
 const REFUSED_DELAYS_MS = [2_000, 4_000];
+/** Per attempt. A hung connection would otherwise wait for Node's 300 seconds. */
+const CALL_TIMEOUT_MS = 30_000;
+/** The CLI process that looks up the deployment URL. */
+const LOOKUP_TIMEOUT_MS = 60_000;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -48,7 +52,10 @@ export function redact(text: string, key: string | undefined): string {
     .reduce((result, value) => result.replaceAll(value, '[redacted]'), text);
 }
 
-export function httpTransport({ url, key }: ConvexTarget): Transport {
+export function httpTransport(
+  { url, key }: ConvexTarget,
+  timeoutMs = CALL_TIMEOUT_MS,
+): Transport {
   return async (kind, fn, args) => {
     let response: Response;
     let body: string;
@@ -60,6 +67,7 @@ export function httpTransport({ url, key }: ConvexTarget): Transport {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ path: fn, args, format: 'json' }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       body = await response.text();
     } catch (error) {
@@ -89,7 +97,12 @@ export function httpTransport({ url, key }: ConvexTarget): Transport {
   };
 }
 
-function runCli(repoRoot: string, args: string[], key?: string): string {
+function runCli(
+  repoRoot: string,
+  args: string[],
+  key: string | undefined,
+  timeoutMs?: number,
+): string {
   // Starting the CLI through node instead of `npx` also works on Windows,
   // where `npx` is a .cmd file that spawnSync cannot start.
   const result = spawnSync(
@@ -99,19 +112,14 @@ function runCli(repoRoot: string, args: string[], key?: string): string {
       cwd: repoRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 64 * 1024 * 1024,
+      timeout: timeoutMs,
     },
   );
   if (result.status === 0) return result.stdout.toString().trim();
-  // A spawn failure (rather than a non-zero exit) leaves stderr empty, so
-  // fall back to stdout and the spawn error itself.
-  throw new Error(
-    redact(
-      result.stderr?.toString() ||
-        result.stdout?.toString() ||
-        String(result.error ?? 'no output'),
-      key,
-    ),
-  );
+  // `error` is set when the process could not start or ran out of time.
+  const output = result.stderr?.toString() || result.stdout?.toString();
+  const reason = [result.error?.message, output].filter(Boolean).join('\n');
+  throw new Error(redact(reason || 'no output', key));
 }
 
 function cliTransport(
@@ -164,6 +172,7 @@ function loadEnv(repoRoot: string): Env {
 export async function localTarget(
   repoRoot: string,
   deployment: string | undefined,
+  timeoutMs = CALL_TIMEOUT_MS,
 ): Promise<ConvexTarget> {
   const name = /^(?:anonymous|local):(.+)$/.exec(deployment ?? '')?.[1];
   if (!name)
@@ -181,7 +190,9 @@ export async function localTarget(
   if (config.deploymentName !== name || !config.adminKey || !config.ports)
     throw new Error(`no saved local configuration for ${name}`);
   const url = `http://127.0.0.1:${config.ports.cloud}`;
-  const response = await fetch(`${url}/instance_name`);
+  const response = await fetch(`${url}/instance_name`, {
+    signal: AbortSignal.timeout(timeoutMs),
+  });
   if ((await response.text()) !== name)
     throw new Error(`the backend at ${url} is not ${name}`);
   return { url, key: config.adminKey };
@@ -198,7 +209,12 @@ async function deployKeyTarget(
   key: string,
 ): Promise<ConvexTarget> {
   const spec = JSON.parse(
-    runCli(repoRoot, ['function-spec', ...(prod ? ['--prod'] : [])], key),
+    runCli(
+      repoRoot,
+      ['function-spec', ...(prod ? ['--prod'] : [])],
+      key,
+      LOOKUP_TIMEOUT_MS,
+    ),
   ) as { url?: unknown };
   if (typeof spec.url !== 'string')
     throw new Error('the Convex CLI did not report a deployment URL');
@@ -236,8 +252,8 @@ export async function connect(options: {
 /**
  * Retries a failed call. Every sync call is safe to repeat after a lost
  * response: the server treats a repeated batch as a no-op, `begin` resumes, and
- * `commit` is settled by `reconcile`. A call that got no answer waits up to 30
- * seconds in total, because a dropped connection fails at once where a CLI
+ * `commit` is settled by `reconcile`. The waits between unanswered attempts add
+ * up to 30 seconds, because a dropped connection fails at once where a CLI
  * process used to take about a second to start.
  */
 export async function callWithRetries(
