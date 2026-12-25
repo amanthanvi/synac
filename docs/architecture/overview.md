@@ -67,6 +67,10 @@ are never touched by sync.
   `SYNAC_CONVEX_SERVICE_KEY`, held only by the Next.js server, and computes all
   timestamps server-side. Rate limiting uses the official
   `@convex-dev/rate-limiter` component.
+- The web server sends limiter calls one at a time per caller and in parallel
+  across callers, and gives up on a call after 6 seconds
+  (`apps/web/src/lib/rateLimitQueue.ts`). A refused caller is answered from
+  memory until its window resets.
 - `apps/web` is a server-first Next.js app; it imports typed function
   references from `convex/_generated/api` via `src/lib/convex.ts`.
 

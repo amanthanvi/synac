@@ -15,7 +15,11 @@
    production and has no fallback, so the app fails without it. The Convex
    deployment needs `SYNAC_CONVEX_SERVICE_KEY` set to the same value as the
    web app.
-6. A `429` or `403` with an `x-vercel-mitigated` header comes from the Vercel
+6. `Rate limiter did not answer within 6000 ms` in the web logs means the
+   Convex mutation `rateLimit.consume` hangs. Every `/api/v1` read then answers
+   `500` after 6 seconds, and `/search` waits 6 seconds and then works without
+   a limit.
+7. A `429` or `403` with an `x-vercel-mitigated` header comes from the Vercel
    Firewall, not the app. See `docs/runbooks/crawler-cost.md`.
 
 ## Mitigation
