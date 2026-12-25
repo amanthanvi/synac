@@ -8,6 +8,8 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - Check the latest `Ingest` workflow runs (Actions tab) for failures.
 - Each source has its own `Regenerate <source>` job. A failed source is left out,
   and the others still open a pull request, so a red run can still publish.
+- After fixing a failed source, use "Re-run failed jobs". "Re-run all jobs" can
+  reuse a diff from the earlier attempt when its source then fails.
 - `Regenerate nist-csrc-glossary` runs out of time every week. NIST asks for 10
   seconds between requests, which is about 28 hours of crawling. The other
   sources are not affected.
