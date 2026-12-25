@@ -4,6 +4,7 @@ import type { Doc } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { stablePayloadHash } from './lib/contentGeneration';
+import { buildBrowseListStep, hasBrowseLists } from './lib/browseLists';
 import {
   appendSlugs,
   finishSlugLists,
@@ -239,6 +240,8 @@ export const begin = internalMutation({
     const existing = await contentMeta(ctx);
     if (existing?.contentVersion === args.syncVersion && !existing.pending) {
       await settleSlugLists(ctx, args.syncVersion, existing.entryCount);
+      if (!(await hasBrowseLists(ctx, args.syncVersion)))
+        await scheduleBrowseLists(ctx, args.syncVersion, 0);
       return {
         alreadyCurrent: true,
         nextBatchOrdinal: args.batchHashes.length,
@@ -693,6 +696,7 @@ const PRUNE_TABLES = [
   'tagRedirects',
   'slugLists',
   'slugChunks',
+  'browseChunks',
 ] as const;
 
 const PRUNE_BATCH = 200;
@@ -746,6 +750,7 @@ export const commit = internalMutation({
       args.syncVersion,
       pending.expectedCounts.entries,
     );
+    await scheduleBrowseLists(ctx, args.syncVersion, 0);
     if (needsPrune) {
       await ctx.scheduler.runAfter(0, internal.sync.pruneBatch, {
         syncVersion: args.syncVersion,
@@ -786,6 +791,33 @@ export const rebuildSlugLists = internalMutation({
         syncVersion: args.syncVersion,
       });
     return { ready };
+  },
+});
+
+async function scheduleBrowseLists(
+  ctx: MutationCtx,
+  syncVersion: string,
+  step: number,
+): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.sync.buildBrowseLists, {
+    syncVersion,
+    step,
+  });
+}
+
+/**
+ * Sorts one browse letter of the active generation per step. This runs after
+ * the commit, because a letter can only be sorted once all of its entries are
+ * stored. Until a letter has its list, readers scan its entries.
+ */
+export const buildBrowseLists = internalMutation({
+  args: { syncVersion: v.string(), step: v.number() },
+  handler: async (ctx, args) => {
+    const meta = await contentMeta(ctx);
+    if (meta?.contentVersion !== args.syncVersion) return null;
+    if (await buildBrowseListStep(ctx, args.syncVersion, args.step))
+      await scheduleBrowseLists(ctx, args.syncVersion, args.step + 1);
+    return null;
   },
 });
 

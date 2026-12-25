@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
 export const entryType = v.union(v.literal('TERM'), v.literal('ACRONYM'));
+export const browseSort = v.union(v.literal('title'), v.literal('updated'));
 export const relationshipType = v.union(
   v.literal('RELATED'),
   v.literal('SEE_ALSO'),
@@ -45,6 +46,24 @@ export const entryTagValidator = v.object({
   slug: v.string(),
   assignedBy: v.union(v.literal('EDITORIAL'), v.literal('AUTO')),
   score: v.optional(v.number()),
+});
+
+/** One row of a browse page, as readers get it. */
+const browseItemValidator = v.object({
+  key: v.string(),
+  entryType,
+  slug: v.string(),
+  title: v.string(),
+  summaryText: v.union(v.string(), v.null()),
+  senseSummary: v.union(v.string(), v.null()),
+  updatedAt: v.number(),
+  tags: v.array(
+    v.object({
+      slug: v.string(),
+      name: v.string(),
+      assignedBy: v.union(v.literal('EDITORIAL'), v.literal('AUTO')),
+    }),
+  ),
 });
 
 export const exampleValidator = v.object({
@@ -317,6 +336,29 @@ export default defineSchema({
     .index('by_syncVersion_and_entryType_and_start', [
       'syncVersion',
       'entryType',
+      'start',
+    ])
+    .index('by_syncVersion', ['syncVersion']),
+
+  // Each browse letter in both sort orders, so that a page does not load every
+  // entry of its letter. Rows hold exactly what `browse` returns, and depend
+  // only on the content that `syncVersion` names.
+  browseChunks: defineTable({
+    entryType,
+    letter: v.string(),
+    sort: browseSort,
+    /** Position of the first item in the sorted letter. */
+    start: v.number(),
+    /** Entries under the letter. The items stop where the last page ends. */
+    total: v.number(),
+    items: v.array(browseItemValidator),
+    syncVersion: v.string(),
+  })
+    .index('by_syncVersion_and_entryType_and_letter_and_sort_and_start', [
+      'syncVersion',
+      'entryType',
+      'letter',
+      'sort',
       'start',
     ])
     .index('by_syncVersion', ['syncVersion']),

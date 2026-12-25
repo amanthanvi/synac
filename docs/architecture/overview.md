@@ -66,13 +66,23 @@ fills the lists from the stored entries, even if the content did not change. To
 run it by hand, pass the active `contentVersion` as `syncVersion`. It returns
 `{"ready": true}` once the lists are complete.
 
+After the commit, `sync:buildBrowseLists` sorts the entries of one browse letter
+per step and stores them in `browseChunks`, 50 list items per row, in both sort
+orders. A browse page reads only the rows it shows instead of every entry of
+its letter. It scans the letter's entries when the letter has no rows yet, and
+always when a text or tag filter is set. A scan stops at 1,000 entries, so in a
+larger letter a filter does not see the rest. The next sync starts a missing
+build, even if the content did not change. To run it by hand, for example after
+a change to the sort order or to the stored fields, pass the active
+`contentVersion` as `syncVersion` and `0` as `step`.
+
 ## Serving plane (Convex + Next.js)
 
 - `convex/schema.ts` declares native `v.id()` relations and literal-union types.
   Content tables (sources, tags, entries, senses, entryTags, entrySources,
-  relationships, redirects, tagRedirects, slugLists, slugChunks) are populated
-  only by sync. The rate limiter component holds the only runtime state, and
-  sync never touches it.
+  relationships, redirects, tagRedirects, slugLists, slugChunks, browseChunks)
+  are populated only by sync. The rate limiter component holds the only runtime
+  state, and sync never touches it.
 - Public queries (`publicEntries`, `publicBrowse`, `tags`, `sources`,
   `search`, `sitemap`) are indexed, bounded reads; counts are denormalized at
   compile time, never computed by scanning.
