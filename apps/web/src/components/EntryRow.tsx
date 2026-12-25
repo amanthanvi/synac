@@ -1,6 +1,6 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { Link } from '@/components/ui/Link';
 import { TypeMarker } from './ui/TypeMarker';
 import styles from './EntryRow.module.css';
 
