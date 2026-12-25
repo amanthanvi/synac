@@ -43,6 +43,8 @@ backend that the Convex CLI downloads and runs for you.
 
 ## Everyday commands
 
+- `pnpm gate:changed` runs only the gate steps whose inputs changed since
+  `origin/main`. Use it while you iterate.
 - `pnpm gate` runs the full verification gate. Run it before every PR.
 - `pnpm content:check` validates and compiles `content/` only.
 - `pnpm test:convex` runs the backend test suite with convex-test. No running
