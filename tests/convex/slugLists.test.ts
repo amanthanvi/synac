@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function runScheduled(t: TestConvex) {
@@ -250,6 +251,35 @@ describe('entry slug lists', () => {
     expect(await readAll(t, 'TERM')).toEqual({ slugs: smallTerms, pages: 1 });
   });
 
+  test('a rebuild stops at entries that repeat a slug', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('entries').first();
+      if (!row) return;
+      const { _id, _creationTime, ...copy } = row;
+      await ctx.db.insert('entries', { ...copy, key: `${copy.key}-copy` });
+    });
+    await dropSlugRows(t);
+    const error = vi.spyOn(console, 'error').mockReturnValue();
+    await stageDataset(t, 'v1', small);
+    await runScheduled(t);
+    expect(error).toHaveBeenCalledOnce();
+    expect(await pendingFunctions(t)).toBe(0);
+    expect((await t.query(internal.sync.status, {}))?.listsReady).toBe(false);
+  });
+
+  test('a list that lost its last row is not used', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query('slugChunks').collect();
+      const last = rows.filter((row) => row.entryType === 'TERM').at(-1);
+      if (last) await ctx.db.delete(last._id);
+    });
+    expect((await readAll(t, 'TERM')).slugs).toEqual(smallTerms);
+  });
+
   test('a position from before a rebuild starts the list over', async () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
@@ -266,7 +296,8 @@ describe('entry slug lists', () => {
       generationChanged: true,
     });
     await dropSlugRows(t);
-    expect(await read('slugs:2')).toMatchObject({ generationChanged: true });
+    for (const cursor of ['slugs:0', 'slugs:2'])
+      expect(await read(cursor)).toMatchObject({ generationChanged: true });
     expect((await read(null)).generationChanged).toBe(false);
   });
 

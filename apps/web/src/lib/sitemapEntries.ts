@@ -34,8 +34,11 @@ export async function collectEntrySlugs(input: {
   let restarted = false;
   while (true) {
     const request = { cursor, expectedVersion };
-    let page = await input.fetchPage({ ...request, fresh: false });
-    if (page.generationChanged)
+    // The first page after a restart is fresh too. A cached one can come from
+    // before a rebuild of the same version, and would lead to the same restart.
+    const fresh = restarted && cursor === null;
+    let page = await input.fetchPage({ ...request, fresh });
+    if (page.generationChanged && !fresh)
       page = await input.fetchPage({ ...request, fresh: true });
     if (page.generationChanged) {
       if (restarted) {

@@ -86,9 +86,9 @@ export function stripUndefined<T>(value: T): T {
 }
 
 /**
- * Waits for the lists too, because the deploy drops the page cache after this,
- * and pages cached before the lists are ready keep the slow route. Functions
- * without lists do not report `listsReady`.
+ * Waits for the lists too. The deploy drops the page cache next, and pages that
+ * are cached before the lists are ready keep the slow route. Functions without
+ * lists do not report `listsReady`.
  */
 export function isSyncConverged(status: {
   prunePending?: boolean;

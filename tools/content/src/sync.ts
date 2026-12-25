@@ -142,11 +142,13 @@ function pushDataset(dataset: CompiledDataset): void {
 
 function waitForConvergence(expectedVersion: string): string {
   const attempts = 120;
+  let unfinished = '';
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const raw = runConvex('sync:status', {});
     const status = JSON.parse(raw) as {
       contentVersion?: string;
       prunePending?: boolean;
+      listsReady?: boolean;
     };
     if (status.contentVersion !== expectedVersion) {
       throw new Error(
@@ -154,11 +156,12 @@ function waitForConvergence(expectedVersion: string): string {
       );
     }
     if (isSyncConverged(status)) return raw;
+    unfinished = `prunePending=${status.prunePending}, listsReady=${status.listsReady}`;
     if (attempt < attempts)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_000);
   }
   throw new Error(
-    'content sync did not finish stale-row pruning within 120 seconds',
+    `the new content is active, but its background jobs did not finish in ${attempts} status checks (${unfinished})`,
   );
 }
 
