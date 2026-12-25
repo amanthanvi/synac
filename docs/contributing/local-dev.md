@@ -54,7 +54,9 @@ backend that the Convex CLI downloads and runs for you.
 
 ## Verification gate
 
-`pnpm gate` runs these steps in order:
+`pnpm gate` runs these steps, up to four at a time. Every step runs even when
+another fails, and only failing steps print their output. `pnpm gate --jobs 1`
+runs them one after another.
 
 1. `pnpm lint`
 2. `pnpm lint:convex`

@@ -74,7 +74,7 @@ export function plan(files) {
     .map(([, name]) => `--filter ${name}`)
     .join(' ');
 
-  // Same order as `gate` in package.json.
+  // Same steps as `STEPS` in gate.mjs, cheapest feedback first.
   return [
     filters && `${filters} lint`,
     hit.convex && 'lint:convex',

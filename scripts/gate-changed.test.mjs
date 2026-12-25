@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { plan } from './gate-changed.mjs';
+import { STEPS } from './gate.mjs';
 
 const SCRIPTS = import.meta.dirname;
 const run = (directory, ...args) =>
@@ -65,9 +66,6 @@ test('validates content and the tagging reference for a content change', () => {
 });
 
 test('covers every step of the full gate', () => {
-  const { scripts } = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  );
   const everything = plan([
     'apps/web/a.ts',
     'apps/e2e/a.ts',
@@ -78,13 +76,10 @@ test('covers every step of the full gate', () => {
     'content/a.json',
     'experiments/tagging/a.ts',
   ]);
-  const gate = [...scripts.gate.matchAll(/corepack pnpm (\S+)/g)].map(
-    ([, step]) => step,
-  );
-  for (const step of gate)
+  for (const { name } of STEPS)
     assert.ok(
-      everything.some((planned) => planned.split(' ').at(-1) === step),
-      `gate:changed never runs ${step}`,
+      everything.some((planned) => planned.split(' ').at(-1) === name),
+      `gate:changed never runs ${name}`,
     );
 });
 

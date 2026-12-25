@@ -37,8 +37,8 @@ Deploy is push-only. The assignment-history gate receives the trusted previous
 reviewed removals. Recovery uses a reviewed `main` commit; there is no
 operator-supplied history baseline.
 
-`pnpm gate` runs the compiler first, then assignment history. Outside CI, the
-history check uses the merge base with `origin/main` when available. Set
+`pnpm gate` runs both the compiler and the assignment history check. Outside CI,
+the history check uses the merge base with `origin/main` when available. Set
 `SYNAC_ASSIGNMENTS_BASE_REF=<trusted-base-sha>` only when reproducing a specific
 CI comparison locally.
 
