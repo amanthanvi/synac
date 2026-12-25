@@ -130,6 +130,10 @@ Then bring the stack up, each step in order:
 
 The suite is Playwright plus axe, chromium only.
 
+`errorRetry.spec.ts` starts its own server from the build in step 4, on a free
+port, and fails that server's backend calls. Run it on the machine that built
+the app.
+
 ## Editing content
 
 See `content/README.md` and the "Contributing content" section of
