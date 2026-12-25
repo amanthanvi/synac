@@ -22,7 +22,9 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   on a term page, that page's entry stays as it was.
 - `failed 10 pages in a row` means NIST is down or refusing the crawler. The run
   stops and nothing is written.
-- `pnpm content:check` failures mean the regenerated bundle violates the
+- `pnpm content:check` failures that say `is stale` or `corpus hash` mean the
+  source changed its entries, so the tags need a new tagging run. See
+  [Releasing](../RELEASING.md). Any other failure means the bundle violates the
   content schema. Treat that as an adapter bug.
 
 ## Mitigation
