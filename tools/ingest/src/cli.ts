@@ -19,7 +19,7 @@ import {
   type SourceFile,
 } from '@synac/content-tools';
 
-import type { Adapter } from './bundle.js';
+import { serializeBundle, type Adapter } from './bundle.js';
 import { runRfc4949 } from './adapters/rfc4949.js';
 import { runNistGlossary } from './adapters/nistGlossary.js';
 import { runNiccsGlossary } from './adapters/niccsGlossary.js';
@@ -72,7 +72,7 @@ async function runSource(
   });
 
   if (previous && bundle === previous) return 'unchanged';
-  await writeFile(bundlePath, `${JSON.stringify(bundle, null, 2)}\n`);
+  await writeFile(bundlePath, serializeBundle(bundle));
   return 'updated';
 }
 
