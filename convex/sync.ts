@@ -7,6 +7,7 @@ import { stablePayloadHash } from './lib/contentGeneration';
 import {
   appendSlugs,
   finishSlugLists,
+  hasSlugLists,
   rebuildSlugListsStep,
   startSlugLists,
 } from './lib/slugLists';
@@ -238,7 +239,8 @@ export const begin = internalMutation({
 
     const existing = await contentMeta(ctx);
     if (existing?.contentVersion === args.syncVersion && !existing.pending) {
-      await settleSlugLists(ctx, args.syncVersion, existing.entryCount);
+      if (!(await hasSlugLists(ctx, args.syncVersion)))
+        await scheduleSlugLists(ctx, args.syncVersion);
       return {
         alreadyCurrent: true,
         nextBatchOrdinal: args.batchHashes.length,
@@ -741,11 +743,12 @@ export const commit = internalMutation({
       prunePending: needsPrune,
       pending: undefined,
     });
-    await settleSlugLists(
+    const listed = await finishSlugLists(
       ctx,
       args.syncVersion,
       pending.expectedCounts.entries,
     );
+    if (!listed) await scheduleSlugLists(ctx, args.syncVersion);
     if (needsPrune) {
       await ctx.scheduler.runAfter(0, internal.sync.pruneBatch, {
         syncVersion: args.syncVersion,
@@ -756,16 +759,14 @@ export const commit = internalMutation({
 });
 
 /**
- * Makes the active generation's slug lists usable. They are missing when
- * functions without them staged the content, and readers walk the entries until
- * the scheduled rebuild finishes.
+ * Fills the active generation's slug lists. They are missing when functions
+ * without them staged the content, and readers walk the entries until this
+ * finishes. It continues a rebuild that is already running.
  */
-async function settleSlugLists(
+async function scheduleSlugLists(
   ctx: MutationCtx,
   syncVersion: string,
-  entryCount: number,
 ): Promise<void> {
-  if (await finishSlugLists(ctx, syncVersion, entryCount)) return;
   await ctx.scheduler.runAfter(0, internal.sync.rebuildSlugLists, {
     syncVersion,
   });
@@ -781,10 +782,7 @@ export const rebuildSlugLists = internalMutation({
       args.syncVersion,
       meta.entryCount,
     );
-    if (!ready)
-      await ctx.scheduler.runAfter(0, internal.sync.rebuildSlugLists, {
-        syncVersion: args.syncVersion,
-      });
+    if (!ready) await scheduleSlugLists(ctx, args.syncVersion);
     return { ready };
   },
 });
