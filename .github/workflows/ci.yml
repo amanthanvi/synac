@@ -43,10 +43,12 @@ jobs:
       - name: Validate Convex functions
         run: CONVEX_AGENT_MODE=anonymous npx convex dev --once
 
-      # The steps below are exactly `pnpm gate`, split for clearer logs.
-      # Keep this list and the `gate` script in package.json identical.
-      - name: Lint
-        run: pnpm lint
+      # The steps below are `pnpm gate`, split for clearer logs. Keep this list
+      # and the `gate` script in package.json identical, with one exception:
+      # CI lints with `lint:strict`. It is the same lint as `pnpm lint`, but it
+      # also fails on warnings, which stay advisory in a local gate.
+      - name: Lint (no warnings)
+        run: pnpm lint:strict
 
       - name: Lint (convex)
         run: pnpm lint:convex
@@ -73,8 +75,3 @@ jobs:
 
       - name: Build
         run: pnpm build
-
-      # Not part of `pnpm gate`: warnings are advisory on a pull request but
-      # must not accumulate, so CI holds the line at zero.
-      - name: Lint (no warnings)
-        run: pnpm lint:strict
