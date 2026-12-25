@@ -6,6 +6,9 @@ The website also has an in-app changelog at `/changelog`. That view is curated f
 
 ## Unreleased
 
+- Pages download less font data. The first view of a page loads 29 KB of fonts,
+  or 52 KB where it shows code, slugs, or keys, instead of 141 KB. Less common
+  characters load only on pages that show them.
 - Pages no longer prefetch the links they show, so a page view sends far fewer
   requests.
 - `robots.txt` disallows Meta's AI crawlers and three SEO and brand-monitoring
