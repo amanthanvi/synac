@@ -50,16 +50,29 @@ chunked internal mutations (`convex/sync.ts`). Batch hashes, table counts, tag
 counts, and source counts must match before one mutation atomically changes the
 active `contentVersion`. Public queries pin that active generation, so a failed
 or partial stage leaves the prior dataset intact. Stale generations are pruned
-only after activation. Re-running an acknowledged batch or active manifest is
-a no-op; reverting a content PR converges the deployment back. Runtime tables
-are never touched by sync.
+only after activation. Re-running an acknowledged batch or active manifest
+changes no content; reverting a content PR converges the deployment back.
+Runtime tables are never touched by sync.
+
+Each entry batch also appends its slugs to `slugChunks`, in slug order and in
+the same transaction. `slugLists` counts them. The commit marks the lists ready
+only if the counts match the manifest, in the mutation that changes
+`contentVersion`. Sitemaps and the dataset export read these lists.
+
+If the active generation has no complete lists, readers walk its entries, which
+is slower and returns the same slugs. This happens when functions without slug
+lists staged the content. The next sync schedules `sync:rebuildSlugLists`, which
+fills the lists from the stored entries, even if the content did not change. To
+run it by hand, pass the active `contentVersion` as `syncVersion`. It returns
+`{"ready": true}` once the lists are complete.
 
 ## Serving plane (Convex + Next.js)
 
 - `convex/schema.ts` declares native `v.id()` relations and literal-union types.
   Content tables (sources, tags, entries, senses, entryTags, entrySources,
-  relationships, redirects, tagRedirects) are populated only by sync. The rate
-  limiter component holds the only runtime state, and sync never touches it.
+  relationships, redirects, tagRedirects, slugLists, slugChunks) are populated
+  only by sync. The rate limiter component holds the only runtime state, and
+  sync never touches it.
 - Public queries (`publicEntries`, `publicBrowse`, `tags`, `sources`,
   `search`, `sitemap`) are indexed, bounded reads; counts are denormalized at
   compile time, never computed by scanning.

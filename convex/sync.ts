@@ -5,6 +5,12 @@ import type { MutationCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { stablePayloadHash } from './lib/contentGeneration';
 import {
+  appendSlugs,
+  finishSlugLists,
+  rebuildSlugListsStep,
+  startSlugLists,
+} from './lib/slugLists';
+import {
   attestationValidator,
   citationValidator,
   contentMode,
@@ -232,6 +238,7 @@ export const begin = internalMutation({
 
     const existing = await contentMeta(ctx);
     if (existing?.contentVersion === args.syncVersion && !existing.pending) {
+      await settleSlugLists(ctx, args.syncVersion, existing.entryCount);
       return {
         alreadyCurrent: true,
         nextBatchOrdinal: args.batchHashes.length,
@@ -288,6 +295,7 @@ export const begin = internalMutation({
         pending,
       });
     }
+    await startSlugLists(ctx, args.syncVersion);
     return { alreadyCurrent: false, nextBatchOrdinal: 0 };
   },
 });
@@ -547,6 +555,7 @@ export const upsertEntries = internalMutation({
         sourceAdditions[sourceSlug] = (sourceAdditions[sourceSlug] ?? 0) + 1;
       }
     }
+    await appendSlugs(ctx, args.syncVersion, args.rows);
     await finishBatch(
       ctx,
       verified.meta,
@@ -682,6 +691,8 @@ const PRUNE_TABLES = [
   'relationships',
   'redirects',
   'tagRedirects',
+  'slugLists',
+  'slugChunks',
 ] as const;
 
 const PRUNE_BATCH = 200;
@@ -730,12 +741,51 @@ export const commit = internalMutation({
       prunePending: needsPrune,
       pending: undefined,
     });
+    await settleSlugLists(
+      ctx,
+      args.syncVersion,
+      pending.expectedCounts.entries,
+    );
     if (needsPrune) {
       await ctx.scheduler.runAfter(0, internal.sync.pruneBatch, {
         syncVersion: args.syncVersion,
       });
     }
     return null;
+  },
+});
+
+/**
+ * Makes the active generation's slug lists usable. They are missing when
+ * functions without them staged the content, and readers walk the entries until
+ * the scheduled rebuild finishes.
+ */
+async function settleSlugLists(
+  ctx: MutationCtx,
+  syncVersion: string,
+  entryCount: number,
+): Promise<void> {
+  if (await finishSlugLists(ctx, syncVersion, entryCount)) return;
+  await ctx.scheduler.runAfter(0, internal.sync.rebuildSlugLists, {
+    syncVersion,
+  });
+}
+
+export const rebuildSlugLists = internalMutation({
+  args: { syncVersion: v.string() },
+  handler: async (ctx, args) => {
+    const meta = await contentMeta(ctx);
+    if (meta?.contentVersion !== args.syncVersion) return { ready: false };
+    const ready = await rebuildSlugListsStep(
+      ctx,
+      args.syncVersion,
+      meta.entryCount,
+    );
+    if (!ready)
+      await ctx.scheduler.runAfter(0, internal.sync.rebuildSlugLists, {
+        syncVersion: args.syncVersion,
+      });
+    return { ready };
   },
 });
 

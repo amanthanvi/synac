@@ -30,6 +30,7 @@ describe('collectEntrySlugs', () => {
     const requests: Array<{
       cursor: string | null;
       expectedVersion: string | null;
+      restarted: boolean;
     }> = [];
     const records = await collectEntrySlugs({
       entryType: 'TERM',
@@ -41,9 +42,9 @@ describe('collectEntrySlugs', () => {
       },
     });
     expect(requests).toEqual([
-      { cursor: null, expectedVersion: null },
-      { cursor: 'old-cursor', expectedVersion: 'v1' },
-      { cursor: null, expectedVersion: 'v2' },
+      { cursor: null, expectedVersion: null, restarted: false },
+      { cursor: 'old-cursor', expectedVersion: 'v1', restarted: false },
+      { cursor: null, expectedVersion: 'v2', restarted: true },
     ]);
     expect(records.map((record) => record.slug)).toEqual(['new']);
   });
