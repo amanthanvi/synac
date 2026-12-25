@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { runSteps, STEPS } from './gate.mjs';
 
@@ -58,5 +61,22 @@ test('CI runs every gate step', () => {
     // CI may lint with `lint:strict`, which also fails on warnings.
     const step = new RegExp(`pnpm ${name}(:strict)?(\\s|$)`, 'm');
     assert.match(ci, step, `ci.yml does not run ${name}`);
+  }
+});
+
+test('a bad flag never exits clean, even through a symlink', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gate-'));
+  try {
+    // A junction needs no extra rights on Windows. Elsewhere the type is ignored.
+    const link = join(directory, 'scripts');
+    symlinkSync(import.meta.dirname, link, 'junction');
+    for (const scripts of [import.meta.dirname, link])
+      for (const args of [['--jobs', '0'], ['--jobs'], ['--job=1']]) {
+        const gate = join(scripts, 'gate.mjs');
+        const { status } = spawnSync(process.execPath, [gate, ...args]);
+        assert.ok(status > 0, `${args.join(' ')} exited ${status}`);
+      }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

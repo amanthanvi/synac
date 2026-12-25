@@ -8,8 +8,10 @@
 // step, and never more than four steps.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { availableParallelism, freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 /** Slowest first, so that the long steps do not end up alone at the end. */
 export const STEPS = [
@@ -107,8 +109,12 @@ function defaultJobs() {
 }
 
 async function main(args) {
-  const flag = args.indexOf('--jobs');
-  const jobs = flag >= 0 ? Number(args[flag + 1]) : defaultJobs();
+  // Strict: a mistyped flag stops here instead of being ignored.
+  const { values } = parseArgs({
+    args: args.filter((arg) => arg !== '--'),
+    options: { jobs: { type: 'string' } },
+  });
+  const jobs = values.jobs === undefined ? defaultJobs() : Number(values.jobs);
   if (!Number.isInteger(jobs) || jobs < 1) {
     console.error('gate: --jobs needs a whole number of 1 or more.');
     process.exit(2);
@@ -128,6 +134,10 @@ async function main(args) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Node resolves symlinks for `import.meta.url` but not for `argv[1]`.
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   await main(process.argv.slice(2));
 }
