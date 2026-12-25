@@ -237,8 +237,8 @@ describe('createCrawler', () => {
     const timeout = () =>
       new DOMException('This operation was aborted', 'AbortError');
 
-    /** Fails the page with each error in turn, then answers it. */
-    function setup(errors: Error[]) {
+    /** Fails the page with each error or status in turn, then answers it. */
+    function setup(failures: Array<Error | number>) {
       vi.useFakeTimers();
       vi.setSystemTime(0);
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -247,10 +247,10 @@ describe('createCrawler', () => {
         if (options.url.endsWith('/robots.txt'))
           return Promise.resolve(response(options.url, '', 404));
         starts.push(Date.now());
-        const error = errors.shift();
-        return error
-          ? Promise.reject(error)
-          : Promise.resolve(response(options.url, '<html></html>'));
+        const failure = failures.shift() ?? 200;
+        return typeof failure === 'number'
+          ? Promise.resolve(response(options.url, '<html></html>', failure))
+          : Promise.reject(failure);
       });
       const crawler = createCrawler({
         userAgent: 'test',
@@ -286,6 +286,30 @@ describe('createCrawler', () => {
 
       await expect(settled).resolves.toBe('This operation was aborted');
       expect(starts).toHaveLength(3);
+    });
+
+    it('tries a page again after a 429 or a 5xx answer', async () => {
+      const { settled, starts } = setup([429, 503]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(200);
+      expect(starts).toEqual([0, 1000, 4000]);
+    });
+
+    it('returns the last error status once every retry is spent', async () => {
+      const { settled, starts } = setup([503, 503, 503]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(503);
+      expect(starts).toHaveLength(3);
+    });
+
+    it('does not retry a 404', async () => {
+      const { settled, starts } = setup([404]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(404);
+      expect(starts).toEqual([0]);
     });
 
     it('waits for a paced turn when the retry delay is shorter than Crawl-delay', async () => {

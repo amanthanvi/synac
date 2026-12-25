@@ -122,6 +122,9 @@ export function isTransientFetchError(error: unknown): boolean {
   );
 }
 
+/** Rate limiting and server trouble, which another try can also fix. */
+const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
+
 export type Crawler = {
   fetch(options: SafeFetchOptions): Promise<SafeFetchResult>;
 };
@@ -131,9 +134,10 @@ export type Crawler = {
  * minimum delay between request starts. Concurrency is untouched: callers still
  * run in parallel, they just take paced turns at the starting line.
  *
- * A page that times out or loses its connection is tried again, so one slow
- * response does not discard a crawl of thousands of pages. Retries take a paced
- * turn like any other request.
+ * A page that times out, loses its connection, or answers 429 or 5xx is tried
+ * again, so one bad response does not discard a crawl of thousands of pages.
+ * Retries take a paced turn like any other request. When the last try still
+ * answers with an error status, the caller gets that response.
  */
 export function createCrawler(input: {
   userAgent: string;
@@ -201,17 +205,25 @@ export function createCrawler(input: {
       const delayMs = Math.max(minDelayMs, rules.crawlDelayMs ?? 0);
       for (let attempt = 0; ; attempt += 1) {
         await reserveStart(url.hostname, delayMs);
+        const retryDelayMs = retryDelaysMs[attempt];
+        let reason: string;
         try {
-          return await fetchImpl(options);
+          const response = await fetchImpl(options);
+          if (
+            retryDelayMs === undefined ||
+            !TRANSIENT_STATUSES.has(response.status)
+          )
+            return response;
+          reason = `HTTP ${response.status}`;
         } catch (error) {
-          const retryDelayMs = retryDelaysMs[attempt];
           if (retryDelayMs === undefined || !isTransientFetchError(error))
             throw error;
-          console.warn(
-            `[crawl] retry ${attempt + 1}/${retryDelaysMs.length} for ${options.url}: ${(error as Error).message}`,
-          );
-          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+          reason = (error as Error).message;
         }
+        console.warn(
+          `[crawl] retry ${attempt + 1}/${retryDelaysMs.length} for ${options.url}: ${reason}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
       }
     },
   };
