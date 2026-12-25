@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { sourceFileSchema } from '@synac/content-tools';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SafeFetchOptions, SafeFetchResult } from '../net/safeFetch.js';
 import {
@@ -150,6 +150,31 @@ describe('nist glossary term page parsing', () => {
     expect(
       parseNistTermPage('<span id="term-def-text-0">definition only</span>'),
     ).toBeNull();
+  });
+});
+
+describe('nist abbreviations in brackets', () => {
+  const parse = (title: string, variant: string) =>
+    parseNistTermPage(
+      `<h3 id="term-text">${title}</h3><a id="term-abbr-link-0" href="/glossary/term/x">${variant}</a><span id="term-def-text-0">Text.</span>`,
+    );
+
+  it('keeps the abbreviation a title spells out in brackets', () => {
+    expect(parse('Certificate Authority (CA)', 'CA')).toMatchObject({
+      aliases: ['CA'],
+      seeAlso: [],
+    });
+    expect(parse('Role-Based Access Control (RBAC)', 'RBAC')).toMatchObject({
+      aliases: ['RBAC'],
+      seeAlso: [],
+    });
+  });
+
+  it('still demotes a variant the brackets do not name', () => {
+    expect(parse('Certificate Authority (CA)', 'A')).toMatchObject({
+      aliases: [],
+      seeAlso: ['x'],
+    });
   });
 });
 
@@ -428,5 +453,98 @@ describe('nist glossary ingest', () => {
       for (const release of releaseInFlight) release();
       log.mockRestore();
     }
+  });
+});
+
+describe('nist entries survive a bad crawl', () => {
+  const link = (slug: string) => `<a href="/glossary/term/${slug}">${slug}</a>`;
+  const termHtml = (title: string, seeAlso = '') =>
+    `<h3 id="term-text">${title}</h3>${seeAlso}<span id="term-def-text-0">${title} definition.</span>`;
+  const PAGES: Record<string, string> = {
+    zero_trust: termHtml(
+      'zero trust',
+      '<a id="term-abbr-link-0" href="/glossary/term/trust_zone">trust zone</a>',
+    ),
+    trust_zone: termHtml('trust zone'),
+  };
+
+  const run = (
+    previous: Parameters<typeof runNistGlossary>[0]['previous'],
+    options: {
+      listed?: string[];
+      trustZone?: { status: number; body: string };
+    } = {},
+  ) =>
+    runNistGlossary({
+      source,
+      previous,
+      maxItems: 10,
+      now: new Date('2026-07-02T00:00:00Z'),
+      minRequestDelayMs: 0,
+      fetch: ({ url }) => {
+        if (url === ROBOTS_URL) return robotsHtml(url);
+        const slug = url.split('/term/')[1];
+        if (!slug)
+          return Promise.resolve(
+            htmlResponse(
+              url,
+              (options.listed ?? Object.keys(PAGES)).map(link).join(''),
+              'a'.repeat(64),
+            ),
+          );
+        const override = slug === 'trust_zone' ? options.trustZone : undefined;
+        return Promise.resolve({
+          ...htmlResponse(url, override?.body ?? PAGES[slug]!, 'b'.repeat(64)),
+          status: override?.status ?? 200,
+        });
+      },
+    });
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['answers 503', { status: 503, body: 'Unavailable' }],
+    ['answers 429', { status: 429, body: 'Slow down' }],
+    ['no longer parses', { status: 200, body: '<p>Moved</p>' }],
+  ])(
+    'keeps the previous entry and links to it when its page %s',
+    async (_name, trustZone) => {
+      const previous = await run(null);
+      expect(
+        previous.entries.find((entry) => entry.slug === 'zero-trust')
+          ?.relationships,
+      ).toHaveLength(1);
+
+      expect(await run(previous, { trustZone })).toBe(previous);
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining('/glossary/term/trust_zone'),
+      );
+    },
+  );
+
+  it('checks a term the index stopped listing, and drops it only on 404 or 410', async () => {
+    const previous = await run(null);
+    const listed = ['zero_trust'];
+    const slugs = async (status: number) =>
+      (
+        await run(previous, {
+          listed,
+          trustZone: { status, body: PAGES.trust_zone! },
+        })
+      ).entries.map((entry) => entry.slug);
+
+    expect(await slugs(200)).toEqual(['trust-zone', 'zero-trust']);
+    expect(await slugs(404)).toEqual(['zero-trust']);
+    expect(await slugs(410)).toEqual(['zero-trust']);
+  });
+
+  it('fails when the index lists no terms', async () => {
+    await expect(run(null, { listed: [] })).rejects.toThrow(/lists no terms/);
   });
 });

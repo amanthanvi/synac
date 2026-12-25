@@ -16,7 +16,9 @@ import {
 import {
   conditionalHeaders,
   documentValidators,
+  isGone,
   reusePreviousDocument,
+  unlistedPreviousUrls,
 } from '../net/conditional.js';
 import {
   finalizeBundle,
@@ -88,6 +90,9 @@ function collectVariants(html: string): RawVariant[] {
  * aliases; everything else is demoted to a SEE_ALSO relationship.
  */
 function isAbbreviationRelation(variantText: string, title: string): boolean {
+  // "Certificate Authority (CA)" names its own short form.
+  if (normalizeTitle(title).endsWith(`(${normalizeTitle(variantText)})`))
+    return true;
   if (isInitialism(title) && variantText.includes(' ')) return true;
   return isInitialismOf(variantText, title);
 }
@@ -192,6 +197,8 @@ export function termSlugFromUrl(termUrl: string): string | null {
   return slug || null;
 }
 
+const documentKeyFor = (slug: string) => `term-${slug}`;
+
 export async function runNistGlossary(
   ctx: AdapterContext,
 ): Promise<BundleFile> {
@@ -255,6 +262,9 @@ export async function runNistGlossary(
     }
     collectTermUrls(res.body.toString('utf8'));
   }
+  if (termUrls.length === 0) {
+    throw new Error(`NIST glossary index lists no terms: ${indexUrl}`);
+  }
 
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const documents: DraftDocument[] = [
@@ -272,7 +282,15 @@ export async function runNistGlossary(
   const seeAlsoBySlug = new Map<string, string[]>();
   const seenEntryKeys = new Set<string>();
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
-  const termsToFetch = termUrls.slice(0, ctx.maxItems);
+  const listedTerms = termUrls.slice(0, ctx.maxItems);
+  const listedKeys = new Set([
+    INDEX_DOCUMENT_KEY,
+    ...listedTerms.map((url) => documentKeyFor(termSlugFromUrl(url) ?? '')),
+  ]);
+  const termsToFetch = [
+    ...listedTerms,
+    ...unlistedPreviousUrls(ctx.previous, listedKeys),
+  ];
   const fetchedTerms = termsToFetch.map((termUrl) => ({
     termUrl,
     result: undefined as Awaited<ReturnType<typeof fetchPage>> | undefined,
@@ -326,12 +344,25 @@ export async function runNistGlossary(
       throw new Error(
         `NIST glossary term fetch produced no result for ${termUrl}`,
       );
-    if (res.status === 304) {
-      // Unchanged since the previous bundle: carry that run's document and the
-      // entries citing it forward instead of reparsing a page we did not fetch.
-      // Their see-also targets rejoin the pass below, which drops any target
-      // this run did not ingest.
-      const reused = reusePreviousDocument(ctx.previous, termUrl);
+    if (isGone(res.status)) continue;
+
+    const termSlug = termSlugFromUrl(termUrl);
+    if (!termSlug) continue;
+    const documentKey = documentKeyFor(termSlug);
+    const parsed =
+      res.status === 200 ? parseNistTermPage(res.body.toString('utf8')) : null;
+    if (!parsed) {
+      // Unchanged (304), failing, or unreadable: carry the previous run's
+      // document and the entries citing it forward. Their see-also targets
+      // rejoin the pass below, which drops any target this run did not ingest.
+      const reused = reusePreviousDocument(ctx.previous, termUrl, documentKey);
+      if (reused && res.status !== 304) {
+        console.warn(
+          `[nist-glossary] kept the previous copy of ${termUrl}: ${
+            res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
+          }`,
+        );
+      }
       if (reused && !seenDocumentKeys.has(reused.document.key)) {
         seenDocumentKeys.add(reused.document.key);
         documents.push(reused.document);
@@ -348,19 +379,12 @@ export async function runNistGlossary(
       }
       continue;
     }
-    if (res.status !== 200) continue;
-
-    const parsed = parseNistTermPage(res.body.toString('utf8'));
-    if (!parsed) continue;
 
     const slug = slugify(parsed.title);
     if (!slug) continue;
     const entryKey = `${parsed.entryType}:${slug}`;
     if (seenEntryKeys.has(entryKey)) continue;
 
-    const termSlug = termSlugFromUrl(termUrl);
-    if (!termSlug) continue;
-    const documentKey = `term-${termSlug}`;
     if (seenDocumentKeys.has(documentKey)) continue;
 
     seenEntryKeys.add(entryKey);

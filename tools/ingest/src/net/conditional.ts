@@ -38,18 +38,44 @@ export function documentValidators(
 }
 
 /**
- * What a 304 for `url` lets this run reuse: the previous bundle's document for
- * that URL and the entries whose senses cite it. Entries drop `updatedAt` so
+ * True when a page says it no longer exists. Any other failure may pass, so it
+ * never removes an entry.
+ */
+export function isGone(status: number): boolean {
+  return status === 404 || status === 410;
+}
+
+/**
+ * Pages the previous bundle holds that this run's index does not list. They are
+ * crawled too, so an incomplete index cannot remove an entry: its own page has
+ * to say it is gone.
+ */
+export function unlistedPreviousUrls(
+  previous: BundleFile | null,
+  listedDocumentKeys: ReadonlySet<string>,
+): string[] {
+  return (previous?.documents ?? [])
+    .filter((doc) => !listedDocumentKeys.has(doc.key))
+    .map((doc) => doc.url);
+}
+
+/**
+ * What a page without new content lets this run reuse: the previous bundle's
+ * document for it and the entries whose senses cite it. `documentKey` finds the
+ * document after its address changed. Entries drop `updatedAt` so
  * `finalizeBundle` re-derives it, which keeps an unchanged entry's date stable.
  */
 export function reusePreviousDocument(
   previous: BundleFile | null,
   url: string,
+  documentKey?: string,
 ):
   | { document: BundleDocument; entries: Array<Omit<BundleEntry, 'updatedAt'>> }
   | undefined {
   if (!previous) return undefined;
-  const document = previous.documents.find((doc) => doc.url === url);
+  const document =
+    previous.documents.find((doc) => doc.url === url) ??
+    previous.documents.find((doc) => doc.key === documentKey);
   if (!document) return undefined;
 
   const entries = previous.entries.flatMap(

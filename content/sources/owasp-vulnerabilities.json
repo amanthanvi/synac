@@ -1,7 +1,7 @@
 {
   "slug": "owasp-vulnerabilities",
   "name": "OWASP Community Vulnerabilities",
-  "baseUrl": "https://owasp.org/www-community/vulnerabilities/",
+  "baseUrl": "https://community.owasp.org/vulnerabilities/",
   "license": {
     "type": "CC_BY_SA_4_0",
     "url": "https://owasp.org/www-community/about",

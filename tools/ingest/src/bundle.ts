@@ -91,6 +91,12 @@ export function finalizeBundle(input: {
     entries,
   });
 
+  if (input.previous?.entries.length && entries.length === 0) {
+    throw new Error(
+      `${input.source.slug}: refusing to replace ${input.previous.entries.length} entries with an empty bundle`,
+    );
+  }
+
   // Byte-identical short-circuit: ignore run timestamps when comparing.
   if (input.previous) {
     const normalize = (b: BundleFile) =>

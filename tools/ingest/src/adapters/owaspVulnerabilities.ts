@@ -10,7 +10,9 @@ import {
 import {
   conditionalHeaders,
   documentValidators,
+  isGone,
   reusePreviousDocument,
+  unlistedPreviousUrls,
 } from '../net/conditional.js';
 import {
   finalizeBundle,
@@ -23,6 +25,7 @@ import type { BundleFile } from '@synac/content-tools';
 
 export const ADAPTER_VERSION = 'owasp-vulnerabilities/1.0.0';
 const INDEX_DOCUMENT_KEY = 'owasp-vulnerabilities-index';
+const PAGE_PATH_PREFIX = '/vulnerabilities/';
 const USER_AGENT = 'synac-ingest/1.0 (+https://github.com/amanthanvi/synac)';
 
 export type ParsedOwaspVulnerability = {
@@ -63,13 +66,15 @@ export function parseOwaspVulnerabilityPage(
   return { title, overviewMd: overview };
 }
 
-/** Stable natural id for a vulnerability page, from the /www-community/vulnerabilities/<segment> path. */
+/** Stable natural id for a vulnerability page, from the /vulnerabilities/<segment> path. */
 export function vulnerabilitySlugFromUrl(pageUrl: string): string | null {
   const segment =
     new URL(pageUrl).pathname.split('/').filter(Boolean).pop() ?? '';
   const slug = slugify(decodeURIComponent(segment));
   return slug || null;
 }
+
+const documentKeyFor = (slug: string) => `vuln-${slug}`;
 
 export async function runOwaspVulnerabilities(
   ctx: AdapterContext,
@@ -97,7 +102,7 @@ export async function runOwaspVulnerabilities(
       },
     });
 
-  const indexUrl = new URL('/www-community/vulnerabilities', origin).toString();
+  const indexUrl = new URL(PAGE_PATH_PREFIX, origin).toString();
   const indexRes = await fetchPage(indexUrl);
   if (indexRes.status !== 200) {
     throw new Error(
@@ -106,7 +111,7 @@ export async function runOwaspVulnerabilities(
   }
 
   const indexHtml = indexRes.body.toString('utf8');
-  const hrefs = extractHrefPaths(indexHtml, '/www-community/vulnerabilities/');
+  const hrefs = extractHrefPaths(indexHtml, PAGE_PATH_PREFIX);
 
   const seen = new Set<string>();
   const pageUrls: string[] = [];
@@ -117,6 +122,18 @@ export async function runOwaspVulnerabilities(
     pageUrls.push(abs);
     if (pageUrls.length >= ctx.maxItems) break;
   }
+  if (pageUrls.length === 0) {
+    throw new Error(
+      `OWASP vulnerabilities index lists no vulnerability pages: ${indexUrl}`,
+    );
+  }
+  const listedKeys = new Set([
+    INDEX_DOCUMENT_KEY,
+    ...pageUrls.map((url) =>
+      documentKeyFor(vulnerabilitySlugFromUrl(url) ?? ''),
+    ),
+  ]);
+  pageUrls.push(...unlistedPreviousUrls(ctx.previous, listedKeys));
 
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const documents: DraftDocument[] = [
@@ -136,10 +153,26 @@ export async function runOwaspVulnerabilities(
 
   for (const pageUrl of pageUrls) {
     const res = await fetchPage(pageUrl, true);
-    if (res.status === 304) {
-      // Unchanged since the previous bundle: carry that run's document and the
-      // entries citing it forward instead of reparsing a page we did not fetch.
-      const reused = reusePreviousDocument(ctx.previous, pageUrl);
+    if (isGone(res.status)) continue;
+
+    const pageSlug = vulnerabilitySlugFromUrl(pageUrl);
+    if (!pageSlug) continue;
+    const documentKey = documentKeyFor(pageSlug);
+    const parsed =
+      res.status === 200
+        ? parseOwaspVulnerabilityPage(res.body.toString('utf8'))
+        : null;
+    if (!parsed) {
+      // Unchanged (304), failing, or unreadable: carry the previous run's
+      // document and the entries citing it forward.
+      const reused = reusePreviousDocument(ctx.previous, pageUrl, documentKey);
+      if (reused && res.status !== 304) {
+        console.warn(
+          `[owasp-vulnerabilities] kept the previous copy of ${pageUrl}: ${
+            res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
+          }`,
+        );
+      }
       if (reused && !seenDocumentKeys.has(reused.document.key)) {
         seenDocumentKeys.add(reused.document.key);
         documents.push(reused.document);
@@ -152,19 +185,12 @@ export async function runOwaspVulnerabilities(
       }
       continue;
     }
-    if (res.status !== 200) continue;
-
-    const parsed = parseOwaspVulnerabilityPage(res.body.toString('utf8'));
-    if (!parsed) continue;
 
     const slug = slugify(parsed.title);
     if (!slug) continue;
     const entryKey = `TERM:${slug}`;
     if (seenEntryKeys.has(entryKey)) continue;
 
-    const pageSlug = vulnerabilitySlugFromUrl(pageUrl);
-    if (!pageSlug) continue;
-    const documentKey = `vuln-${pageSlug}`;
     if (seenDocumentKeys.has(documentKey)) continue;
 
     seenEntryKeys.add(entryKey);
