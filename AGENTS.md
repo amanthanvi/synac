@@ -32,7 +32,7 @@ Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (pro
 
 ## Golden commands
 
-- Full verification gate: `pnpm gate`. It runs, in order: `lint`, `lint:convex`, `format`, `typecheck`, `typecheck:convex`, `test`, `tagging:check`, `content:check`, `content:history`, `build`.
+- Full verification gate: `pnpm gate`. It runs these steps, up to four at a time, and prints the output of the failing ones: `lint`, `lint:convex`, `format`, `typecheck`, `typecheck:convex`, `test`, `tagging:check`, `content:check`, `content:history`, `build`.
 - While iterating: `pnpm gate:changed`. It runs only the gate steps whose inputs changed since `origin/main`; `--list` prints the plan. Run `pnpm gate` once, on the final head.
 - End-to-end suite: `pnpm --filter @synac/e2e test:e2e`. It needs a running local stack and is not part of `pnpm gate`.
 - Content validation: `pnpm content:check`
