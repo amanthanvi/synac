@@ -71,13 +71,17 @@ are never touched by sync.
   references from `convex/_generated/api` via `src/lib/convex.ts`.
 
 Pages and API routes read through a server-side data cache keyed by cache tags.
-For content, that cache is not time-based. It holds the current generation until
-something drops the tag. The deploy workflow calls the revalidate endpoint once
-the content sync finishes, which drops the `content` tag and makes the next
-request rebuild from the new generation. A missed revalidate call degrades to
-stale pages, not to wrong data: the API and the pages both read the same active
-generation, so they stay consistent with each other and simply lag until the
-next successful revalidate.
+Content refreshes when something drops the `content` tag, not on a schedule. The
+deploy workflow calls the revalidate endpoint once the content sync finishes,
+which drops the tag. The next request for each entry still gets the old copy and
+starts the refresh; the one after that gets the new generation.
+
+Entries also expire after one day (`CONTENT_TTL_SECONDS` in
+`apps/web/src/lib/convex.ts`). That is a backstop. It limits how long an old
+page, or a 404 for an entry that now exists, survives a missed revalidate call.
+A shorter expiry repeats reads of content that has not changed. A longer one
+leaves a missed call visible for longer. The same limit covers preview
+deployments, whose separate cache the workflow never drops.
 
 ## Ingest plane (GitHub Actions)
 

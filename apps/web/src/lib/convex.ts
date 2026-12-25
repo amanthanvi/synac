@@ -48,7 +48,11 @@ function getServiceKey(): string {
 }
 
 const CONTENT_TAG = 'content';
-const CONTENT_TTL_SECONDS = 3600;
+/**
+ * A backstop, not the refresh schedule: it limits how long a wrong entry lives
+ * when the deploy's tag drop is missed. See docs/architecture/overview.md.
+ */
+const CONTENT_TTL_SECONDS = 86_400;
 
 /**
  * Every content read goes through the Next data cache. The root layout reads

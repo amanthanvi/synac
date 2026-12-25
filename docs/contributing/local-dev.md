@@ -133,3 +133,8 @@ The suite is Playwright plus axe, chromium only.
 See `content/README.md` and the "Contributing content" section of
 `CONTRIBUTING.md`. After editing content, re-run the sync (step 4) to see it
 locally.
+
+The local sync does not drop the web app's content cache, which lasts a day. If
+a page still shows old or empty content after a sync, stop the web app, delete
+`apps/web/.next`, and start it again. Build again first if you serve a
+production build.
