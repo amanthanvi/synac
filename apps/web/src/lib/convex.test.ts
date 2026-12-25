@@ -1,7 +1,12 @@
 import { unstable_cache } from 'next/cache';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { readBrowsePage, readEntrySearch, readSenseSearch } from './convex';
+import {
+  readBackendHealth,
+  readBrowsePage,
+  readEntrySearch,
+  readSenseSearch,
+} from './convex';
 
 vi.mock('next/cache', () => ({
   unstable_cache: vi.fn((run: () => unknown) => run),
@@ -24,14 +29,18 @@ afterEach(() => {
 });
 
 describe('cache expiry', () => {
-  test('a browse page lasts a day, unless a visitor typed a filter', async () => {
-    await readBrowsePage('TERM', 'a', 1, 50, 'title', '', 'malware');
+  test('a browse page lasts a day, unless its key holds free text', async () => {
+    await readBrowsePage('TERM', 'a', 1, 50, 'title', '', null);
     expect(expiry()).toBe(DAY);
+    await readBrowsePage('TERM', 'a', 1, 50, 'title', '', 'made-up');
+    expect(expiry()).toBe(HOUR);
     await readBrowsePage('TERM', 'a', 1, 50, 'title', 'typed', null);
     expect(expiry()).toBe(HOUR);
   });
 
-  test('searches last an hour', async () => {
+  test('searches and the health check last an hour', async () => {
+    await readBackendHealth();
+    expect(expiry()).toBe(HOUR);
     await readEntrySearch('typed', null, null, 1, 20);
     expect(expiry()).toBe(HOUR);
     await readSenseSearch('typed', null, 1, 20);

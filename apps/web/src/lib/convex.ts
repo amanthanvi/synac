@@ -54,16 +54,21 @@ const CONTENT_TAG = 'content';
  */
 const CONTENT_TTL_SECONDS = 86_400;
 /**
- * Anyone can fill the cache with made-up search text, and few readers type the
- * same text twice, so those entries leave sooner.
+ * For reads whose key holds free text from the URL: a search, a typed filter or
+ * a tag name. Anyone can fill the cache with made-up text, so those entries
+ * leave sooner.
  */
-const TYPED_TEXT_TTL_SECONDS = 3_600;
+const FREE_TEXT_TTL_SECONDS = 3_600;
+const HEALTH_TTL_SECONDS = 3_600;
 
 /**
  * Every content read goes through the Next data cache. The root layout reads
  * headers() for the CSP nonce, so rendering is always dynamic and the data
  * cache is the only caching layer; a content deploy drops it by calling
  * POST /api/v1/internal/revalidate with the `content` tag.
+ *
+ * Give a read a new `name` when the shape of its result changes. Values that the
+ * old code stored outlive a web deploy.
  */
 function cached<Args extends unknown[], Result>(
   name: string,
@@ -99,6 +104,14 @@ export const readRecentEntries = cache(
   ),
 );
 
+/** For the health check, which has to notice an outage sooner than a page. */
+export const readBackendHealth = cached(
+  'health',
+  () =>
+    getClient().query(api.publicEntries.listRecent, { page: 1, pageSize: 1 }),
+  () => HEALTH_TTL_SECONDS,
+);
+
 export const readBrowsePage = cache(
   cached(
     'publicBrowse.browse',
@@ -120,8 +133,8 @@ export const readBrowsePage = cache(
         query,
         tagSlug,
       }),
-    (_entryType, _letter, _page, _pageSize, _sort, query) =>
-      query ? TYPED_TEXT_TTL_SECONDS : CONTENT_TTL_SECONDS,
+    (_entryType, _letter, _page, _pageSize, _sort, query, tagSlug) =>
+      query || tagSlug ? FREE_TEXT_TTL_SECONDS : CONTENT_TTL_SECONDS,
   ),
 );
 
@@ -142,7 +155,7 @@ export const readEntrySearch = cache(
         page,
         pageSize,
       }),
-    () => TYPED_TEXT_TTL_SECONDS,
+    () => FREE_TEXT_TTL_SECONDS,
   ),
 );
 
@@ -161,7 +174,7 @@ export const readSenseSearch = cache(
         page,
         pageSize,
       }),
-    () => TYPED_TEXT_TTL_SECONDS,
+    () => FREE_TEXT_TTL_SECONDS,
   ),
 );
 
