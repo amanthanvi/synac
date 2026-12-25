@@ -106,17 +106,20 @@ export async function finishSlugLists(
   return true;
 }
 
-/** One bounded step of a rebuild from stored entries; `true` means finished. */
+/**
+ * One bounded step of a rebuild from stored entries. After `failed` the lists
+ * are gone, so the next sync starts a new rebuild instead of repeating this one.
+ */
 export async function rebuildSlugListsStep(
   ctx: MutationCtx,
   syncVersion: string,
   entryCount: number,
-): Promise<boolean> {
+): Promise<'more' | 'done' | 'failed'> {
   const lists = await slugLists(ctx, syncVersion);
-  if (lists?.ready) return true;
+  if (lists?.ready) return 'done';
   if (!lists) {
     await startSlugLists(ctx, syncVersion);
-    return false;
+    return 'more';
   }
   for (const entryType of ['TERM', 'ACRONYM'] as const) {
     const entries = await ctx.db
@@ -130,17 +133,17 @@ export async function rebuildSlugListsStep(
       .take(ENTRIES_PER_STEP);
     if (entries.length > 0) {
       await appendSlugs(ctx, syncVersion, entries);
-      return false;
+      return 'more';
     }
   }
-  if (!(await finishSlugLists(ctx, syncVersion, entryCount)))
-    throw new Error(`rebuilt slug lists do not hold ${entryCount} entries`);
-  return true;
+  if (await finishSlugLists(ctx, syncVersion, entryCount)) return 'done';
+  console.error(`rebuilt slug lists do not hold ${entryCount} entries`);
+  return 'failed';
 }
 
 /**
  * Reads slugs from a position in a generation's list. `null` means the lists
- * are not ready, and the caller has to walk the entries.
+ * are not ready, or a rebuild moved the rows since the caller got its position.
  */
 export async function readSlugs(
   ctx: DatabaseCtx,
@@ -163,9 +166,15 @@ export async function readSlugs(
     );
   const slugs: Doc<'slugChunks'>['slugs'] = [];
   for await (const chunk of chunks) {
-    if (slugs.length + chunk.slugs.length > MAX_SLUGS_PER_READ)
+    if (chunk.start !== position + slugs.length) return null;
+    if (
+      slugs.length > 0 &&
+      slugs.length + chunk.slugs.length > MAX_SLUGS_PER_READ
+    )
       return { slugs, nextPosition: chunk.start };
     slugs.push(...chunk.slugs);
   }
+  // Only the start of a row is ever handed out as a position.
+  if (position > 0 && slugs.length === 0) return null;
   return { slugs, nextPosition: null };
 }
