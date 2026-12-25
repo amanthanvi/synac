@@ -11,10 +11,10 @@
 5. Missing env vars are a common cause after infra changes. The web app on
    Vercel needs `NEXT_PUBLIC_CONVEX_URL`, `SYNAC_CONVEX_SERVICE_KEY`,
    `NEXT_PUBLIC_SITE_URL`, `SYNAC_RATE_LIMIT_SALT`, and
-   `SYNAC_REVALIDATE_SECRET`. `SYNAC_RATE_LIMIT_SALT` is required in
-   production and has no fallback, so the app fails without it. The Convex
-   deployment needs `SYNAC_CONVEX_SERVICE_KEY` set to the same value as the
-   web app.
+   `SYNAC_REVALIDATE_SECRET`. Without `SYNAC_RATE_LIMIT_SALT`, pages and
+   `/api/healthz` still work, but every `/api/v1` read answers `500` and
+   `/search` runs without a rate limit. The Convex deployment needs
+   `SYNAC_CONVEX_SERVICE_KEY` set to the same value as the web app.
 6. A `429` or `403` with an `x-vercel-mitigated` header comes from the Vercel
    Firewall, not the app. See `docs/runbooks/crawler-cost.md`.
 

@@ -28,8 +28,8 @@ review the repository Actions secrets. Remove anything unrecognized.
 
 ## Investigation
 
-Open the Actions tab and review recent `deploy-content` workflow runs. Look
-for a run that was not triggered by a reviewed merge to `main`.
+Open the Actions tab and review recent `Deploy` workflow runs. Look for a run
+that was not triggered by a reviewed merge to `main`.
 
 Review the git history of the content tree for unreviewed changes:
 
