@@ -304,6 +304,33 @@ describe('createCrawler', () => {
       expect(starts).toHaveLength(3);
     });
 
+    it('ends the crawl after ten failed pages in a row', async () => {
+      const statuses = [
+        ...Array.from({ length: 9 }, () => 403),
+        200,
+        ...Array.from({ length: 10 }, () => 403),
+      ];
+      const fetchImpl = vi.fn((options: SafeFetchOptions) =>
+        Promise.resolve(
+          options.url.endsWith('/robots.txt')
+            ? response(options.url, '', 404)
+            : response(options.url, '', statuses.shift()),
+        ),
+      );
+      const crawler = createCrawler({
+        userAgent: 'test',
+        fetchImpl,
+        minDelayMs: 0,
+      });
+      const next = () => crawler.fetch({ ...PAGE_OPTIONS, url: PAGE_URL });
+
+      // Nine failures, then a good page that resets the count, then nine more.
+      for (let page = 0; page < 19; page += 1) await next();
+      await expect(next()).rejects.toThrow(
+        'example.gov failed 10 pages in a row',
+      );
+    });
+
     it('does not retry a 404', async () => {
       const { settled, starts } = setup([404]);
       await vi.advanceTimersByTimeAsync(5000);

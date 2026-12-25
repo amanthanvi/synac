@@ -15,9 +15,11 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   in the "Regenerate bundle" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
 - `[crawl] retry` lines are NIST pages that timed out, lost their connection, or
-  answered 429 or 5xx. The crawler tries a page three times. After a third
-  timeout the run fails; after a third error status the page's entry stays as it
-  was.
+  answered 429, 500, 502, 503 or 504. The crawler tries a page three times. After
+  a third timeout or dropped connection the run fails. After a third error status
+  on a term page, that page's entry stays as it was.
+- `failed 10 pages in a row` means NIST is down or refusing the crawler. The run
+  stops and nothing is written.
 - `pnpm content:check` failures mean the regenerated bundle violates the
   content schema. Treat that as an adapter bug.
 

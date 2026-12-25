@@ -8,8 +8,10 @@ import {
 const DEFAULT_MIN_DELAY_MS = 250;
 const ROBOTS_TIMEOUT_MS = 10_000;
 const ROBOTS_MAX_BYTES = 512 * 1024;
-/** Waits before the second and third try of a page that failed in transit. */
+/** Waits before the second and third try of a page that failed for now. */
 const DEFAULT_RETRY_DELAYS_MS = [2_000, 10_000];
+/** This many failed pages in a row means the host is down or refusing us. */
+const MAX_FAILURES_IN_A_ROW = 10;
 
 export type RobotsRules = {
   rules: Array<{ allow: boolean; path: string }>;
@@ -125,6 +127,11 @@ export function isTransientFetchError(error: unknown): boolean {
 /** Rate limiting and server trouble, which another try can also fix. */
 const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
 
+/** An error status, except the two that mean the page itself is gone. */
+function isRefusal(status: number): boolean {
+  return status >= 400 && status !== 404 && status !== 410;
+}
+
 export type Crawler = {
   fetch(options: SafeFetchOptions): Promise<SafeFetchResult>;
 };
@@ -134,10 +141,13 @@ export type Crawler = {
  * minimum delay between request starts. Concurrency is untouched: callers still
  * run in parallel, they just take paced turns at the starting line.
  *
- * A page that times out, loses its connection, or answers 429 or 5xx is tried
- * again, so one bad response does not discard a crawl of thousands of pages.
- * Retries take a paced turn like any other request. When the last try still
- * answers with an error status, the caller gets that response.
+ * A page that times out, loses its connection, or answers with a temporary error
+ * status is tried again, so one bad response does not discard a crawl of
+ * thousands of pages. Retries take a paced turn like any other request. When the
+ * last try still answers with an error status, the caller gets that response.
+ *
+ * After too many failed pages in a row the crawl ends, instead of sending every
+ * remaining request to a host that keeps refusing.
  */
 export function createCrawler(input: {
   userAgent: string;
@@ -151,6 +161,7 @@ export function createCrawler(input: {
   const retryDelaysMs = input.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const robotsByHost = new Map<string, Promise<RobotsRules>>();
   const nextStartByHost = new Map<string, number>();
+  const failuresByHost = new Map<string, number>();
 
   // RFC 9309: a 4xx means the site publishes no policy and an HTML page at
   // the path (csrc.nist.gov redirects there) parses to no rules, but a server
@@ -205,25 +216,41 @@ export function createCrawler(input: {
       const delayMs = Math.max(minDelayMs, rules.crawlDelayMs ?? 0);
       for (let attempt = 0; ; attempt += 1) {
         await reserveStart(url.hostname, delayMs);
-        const retryDelayMs = retryDelaysMs[attempt];
-        let reason: string;
+        let response: SafeFetchResult | undefined;
+        let error: unknown;
         try {
-          const response = await fetchImpl(options);
-          if (
-            retryDelayMs === undefined ||
-            !TRANSIENT_STATUSES.has(response.status)
-          )
-            return response;
-          reason = `HTTP ${response.status}`;
-        } catch (error) {
-          if (retryDelayMs === undefined || !isTransientFetchError(error))
-            throw error;
-          reason = (error as Error).message;
+          response = await fetchImpl(options);
+        } catch (caught) {
+          error = caught;
         }
-        console.warn(
-          `[crawl] retry ${attempt + 1}/${retryDelaysMs.length} for ${options.url}: ${reason}`,
-        );
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+
+        const reason = response
+          ? `HTTP ${response.status}`
+          : (error as Error).message;
+        const retryDelayMs = retryDelaysMs[attempt];
+        const temporary = response
+          ? TRANSIENT_STATUSES.has(response.status)
+          : isTransientFetchError(error);
+        if (temporary && retryDelayMs !== undefined) {
+          console.warn(
+            `[crawl] retry ${attempt + 1}/${retryDelaysMs.length} for ${options.url}: ${reason}`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+          continue;
+        }
+
+        if (response && !isRefusal(response.status)) {
+          failuresByHost.delete(url.hostname);
+          return response;
+        }
+        const failures = (failuresByHost.get(url.hostname) ?? 0) + 1;
+        failuresByHost.set(url.hostname, failures);
+        if (failures >= MAX_FAILURES_IN_A_ROW)
+          throw new Error(
+            `${url.hostname} failed ${failures} pages in a row, last ${options.url}: ${reason}`,
+          );
+        if (response) return response;
+        throw error;
       }
     },
   };
