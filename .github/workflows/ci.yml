@@ -44,7 +44,7 @@ jobs:
         run: CONVEX_AGENT_MODE=anonymous npx convex dev --once
 
       # The steps below are exactly `pnpm gate`, split for clearer logs.
-      # Keep this list and `STEPS` in scripts/gate.mjs identical.
+      # Keep this list and the `gate` script in package.json identical.
       - name: Lint
         run: pnpm lint
 
