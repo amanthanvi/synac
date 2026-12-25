@@ -143,23 +143,23 @@ test('response schema pins tuple order, rule IDs, and evidence keys per candidat
 
 test('strict response validation rejects wrong indices, extra fields, rules, and sense keys', () => {
   const candidate = preparedCandidate();
-  const invalid = JSON.stringify({
-    decisions: [
-      {
-        ...decision(7, 'SUPPORT'),
-        ruleIds: ['include:99'],
-        evidenceSenseKeys: ['invented-sense'],
-        extra: true,
-      },
+  const faults: Array<[Record<string, unknown>, string]> = [
+    [{ index: 7 }, 'expected exact local index 0'],
+    [{ extra: true }, 'fields do not match the exact schema'],
+    [{ ruleIds: ['include:1', 'include:99'] }, 'invalid rule ID include:99'],
+    [
+      { evidenceSenseKeys: ['invented-sense'] },
+      'invalid evidence sense key invented-sense',
     ],
-  });
-  const result = validateDecisionResponse(invalid, [candidate]);
-  assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.equal(
-      result.errors.some((error) => error.includes('exact schema')),
-      true,
-    );
+  ];
+  for (const [fault, error] of faults) {
+    const invalid = JSON.stringify({
+      decisions: [{ ...decision(0, 'SUPPORT'), ...fault }],
+    });
+    assert.deepEqual(validateDecisionResponse(invalid, [candidate]), {
+      ok: false,
+      errors: [`decision 0: ${error}`],
+    });
   }
 
   const valid = validateDecisionResponse(
@@ -258,6 +258,7 @@ test('only dual high-confidence SUPPORT accepts; disagreement reviews and invali
     preparedCandidate(0),
     preparedCandidate(1),
     preparedCandidate(2),
+    preparedCandidate(3),
   ];
   const candidates: TerraCandidate[] = prepared.map(
     ({ entryKey, entryContentHash, tagSlug, score }) => ({
@@ -273,11 +274,13 @@ test('only dual high-confidence SUPPORT accepts; disagreement reviews and invali
     [identity(candidates[0]), resolved(decision(0, 'SUPPORT', 96))],
     [identity(candidates[1]), resolved(decision(1, 'SUPPORT', 96))],
     [identity(candidates[2]), resolved(decision(2, 'ABSTAIN', 0), false)],
+    [identity(candidates[3]), resolved(decision(3, 'SUPPORT', 96))],
   ]);
   const gemma = new Map<string, ResolvedDecision>([
     [identity(candidates[0]), resolved(decision(0, 'SUPPORT', 91))],
     [identity(candidates[1]), resolved(decision(1, 'OPPOSE', 98))],
     [identity(candidates[2]), resolved(decision(2, 'SUPPORT', 99))],
+    [identity(candidates[3]), resolved(decision(3, 'SUPPORT', 89))],
   ]);
   const decisions = new Map<RoleId, ReadonlyMap<string, ResolvedDecision>>([
     ['granite-inclusion', granite],
@@ -293,7 +296,7 @@ test('only dual high-confidence SUPPORT accepts; disagreement reviews and invali
   });
 
   assert.equal(report.acceptedCandidateCount, 1);
-  assert.equal(report.reviewCount, 1);
+  assert.equal(report.reviewCount, 2);
   assert.equal(report.abstainCount, 1);
   assert.equal(report.accepted[0].entryKey, candidates[0].entryKey);
   assert.equal(report.review[0].entryKey, candidates[1].entryKey);
