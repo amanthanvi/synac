@@ -16,7 +16,9 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - A failing adapter prints a failure line naming the source slug and the error
   in the "Regenerate bundle" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
-- `pnpm content:check` failures mean the regenerated bundle violates the
+- `pnpm content:check` failures that say `is stale` or `corpus hash` mean the
+  source changed its entries, so the tags need a new tagging run. See
+  [Releasing](../RELEASING.md). Any other failure means the bundle violates the
   content schema. Treat that as an adapter bug.
 
 ## Mitigation
