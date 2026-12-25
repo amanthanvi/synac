@@ -2,8 +2,8 @@
  * Calls Convex functions for the sync tool.
  *
  * The normal route is Convex's HTTP API (`/api/query` and `/api/mutation`) with
- * an `Authorization: Convex <key>` header, so calls reuse an open
- * connection instead of each starting a CLI process. The CLI stays as the route for targets
+ * an `Authorization: Convex <key>` header, so calls reuse an open connection
+ * instead of each starting a CLI process. The CLI stays as the route for targets
  * whose URL and key this process cannot obtain, such as a cloud dev deployment
  * reached through a developer's own login.
  *
@@ -38,6 +38,8 @@ const REFUSED_DELAYS_MS = [2_000, 4_000];
 const CALL_TIMEOUT_MS = 30_000;
 /** The CLI process that looks up the deployment URL. */
 const LOOKUP_TIMEOUT_MS = 60_000;
+/** One call through the CLI, which takes a few seconds when it works. */
+const CLI_CALL_TIMEOUT_MS = 120_000;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -132,6 +134,7 @@ function cliTransport(
       repoRoot,
       ['run', fn, JSON.stringify(args), ...(prod ? ['--prod'] : [])],
       key,
+      CLI_CALL_TIMEOUT_MS,
     );
     // The CLI prints nothing when a function returns null.
     if (raw === '') return null;
@@ -185,11 +188,18 @@ export async function localTarget(
   ) as {
     adminKey?: string;
     deploymentName?: string;
-    ports?: { cloud?: number };
+    ports?: { cloud?: unknown };
   };
-  if (config.deploymentName !== name || !config.adminKey || !config.ports)
+  const port = config.ports?.cloud;
+  // Anything but a number could point the key at another host.
+  if (
+    config.deploymentName !== name ||
+    !config.adminKey ||
+    typeof port !== 'number' ||
+    !Number.isInteger(port)
+  )
     throw new Error(`no saved local configuration for ${name}`);
-  const url = `http://127.0.0.1:${config.ports.cloud}`;
+  const url = `http://127.0.0.1:${port}`;
   const response = await fetch(`${url}/instance_name`, {
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -224,7 +234,8 @@ async function deployKeyTarget(
     'query',
     'sync:status',
     {},
-    { noAnswerDelaysMs: REFUSED_DELAYS_MS },
+    // The CLI takes over when this fails, so a refusal needs no second try.
+    { noAnswerDelaysMs: REFUSED_DELAYS_MS, refusedDelaysMs: [] },
   );
   return target;
 }
@@ -265,12 +276,15 @@ export async function callWithRetries(
     reconcile?: () => Promise<boolean>;
     noAnswerDelaysMs?: readonly number[];
     refusedDelaysMs?: readonly number[];
+    /** No attempt starts after this time. */
+    deadline?: number;
   } = {},
 ): Promise<unknown> {
   const {
     reconcile,
     noAnswerDelaysMs = NO_ANSWER_DELAYS_MS,
     refusedDelaysMs = REFUSED_DELAYS_MS,
+    deadline = Infinity,
   } = options;
   for (let attempt = 1; ; attempt += 1) {
     let failure: unknown;
@@ -290,7 +304,7 @@ export async function callWithRetries(
     const delays =
       failure instanceof NoAnswerError ? noAnswerDelaysMs : refusedDelaysMs;
     const delay = delays[attempt - 1];
-    if (delay === undefined)
+    if (delay === undefined || Date.now() + delay >= deadline)
       throw new Error(
         `convex ${kind} ${fn} failed after ${attempt} attempts:\n${lastError}`,
       );

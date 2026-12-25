@@ -124,7 +124,7 @@ async function waitForConvergence(expectedVersion: string): Promise<string> {
     const status = await callConvex<{
       contentVersion?: string;
       prunePending?: boolean;
-    }>('query', 'sync:status', {});
+    }>('query', 'sync:status', {}, { deadline });
     if (status.contentVersion !== expectedVersion) {
       throw new Error(
         `sync status version ${status.contentVersion ?? 'missing'} does not match ${expectedVersion}`,

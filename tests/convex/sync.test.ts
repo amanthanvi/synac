@@ -270,55 +270,6 @@ describe('atomic content sync', () => {
     );
   });
 
-  test('repeating an acknowledged batch changes nothing', async () => {
-    const t = convexTest(schema, modules);
-    const rows = [
-      makeEntryRow({ tags: [], tagSlugs: [], citedSourceSlugs: [] }),
-    ];
-    const batchHashes = [syncPayloadHash({ kind: 'entries', rows })];
-    const manifest = {
-      syncVersion: 'repeat',
-      batchHashes,
-      expectedCounts: {
-        sources: 0,
-        tags: 0,
-        entries: 1,
-        senses: rows.flatMap((row) => row.senses).length,
-        entryTags: 0,
-        entrySources: 0,
-        relationships: 0,
-        redirects: 0,
-        tagRedirects: 0,
-      },
-      expectedTagCounts: {},
-      expectedSourceCounts: {},
-    };
-    const manifestHash = syncPayloadHash(manifest);
-    await t.mutation(internal.sync.begin, { ...manifest, manifestHash });
-    const batch = {
-      syncVersion: 'repeat',
-      manifestHash,
-      ordinal: 0,
-      batchHash: batchHashes[0] ?? '',
-      rows,
-    };
-    const state = () =>
-      t.run(async (ctx) => ({
-        meta: await ctx.db.query('syncMeta').collect(),
-        entries: await ctx.db.query('entries').collect(),
-        senses: await ctx.db.query('senses').collect(),
-      }));
-    expect(await t.mutation(internal.sync.upsertEntries, batch)).toEqual({
-      applied: true,
-    });
-    const before = await state();
-    expect(before.entries).toHaveLength(1);
-    expect(await t.mutation(internal.sync.upsertEntries, batch)).toEqual({
-      applied: false,
-    });
-    expect(await state()).toEqual(before);
-  });
-
   test('resuming a pending manifest preserves its staging start time', async () => {
     const t = convexTest(schema, modules);
     vi.setSystemTime(new Date('2026-08-10T00:00:00Z'));
@@ -499,6 +450,13 @@ describe('atomic content sync', () => {
       stageBatchCount: 3,
       commit: false,
     });
+    const state = () =>
+      t.run(async (ctx) => ({
+        meta: await ctx.db.query('syncMeta').collect(),
+        entries: await ctx.db.query('entries').collect(),
+        senses: await ctx.db.query('senses').collect(),
+      }));
+    const before = await state();
     expect(
       await t.mutation(internal.sync.upsertEntries, {
         syncVersion: 'v2',
@@ -508,14 +466,7 @@ describe('atomic content sync', () => {
         rows: [entry],
       }),
     ).toEqual({ applied: false });
-    const stagedEntries = await t.run(
-      async (ctx) =>
-        await ctx.db
-          .query('entries')
-          .withIndex('by_syncVersion', (q) => q.eq('syncVersion', 'v2'))
-          .collect(),
-    );
-    expect(stagedEntries).toHaveLength(1);
+    expect(await state()).toEqual(before);
   });
 
   test('entry batches bind the declared sense count to staged senses', async () => {

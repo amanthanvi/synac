@@ -202,6 +202,23 @@ describe('callWithRetries', () => {
     expect(server.requests).toHaveLength(6);
   });
 
+  test('starts no attempt after the deadline', async () => {
+    const transport = vi.fn(() => Promise.reject(new Error('refused')));
+    await expect(
+      callWithRetries(
+        transport,
+        'query',
+        'sync:status',
+        {},
+        {
+          refusedDelaysMs: [0, 60_000],
+          deadline: Date.now() + 1_000,
+        },
+      ),
+    ).rejects.toThrow(/failed after 2 attempts/);
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
   test('gives up on a refused call after three attempts', async () => {
     const server = await serve((_attempt, response) => {
       reply(response, 401, { code: 'BadAdminKey', message: 'invalid key' });
@@ -319,6 +336,23 @@ describe('localTarget', () => {
     ).rejects.toThrow(/timeout/);
   });
 
+  test('sends the key nowhere when the saved port is not a number', async () => {
+    const server = await serve((_attempt, response) => {
+      response.end('anonymous-agent');
+    });
+    for (const cloud of [undefined, `1@127.0.0.1:${server.port}`]) {
+      const root = repoWith({
+        adminKey: KEY,
+        deploymentName: 'anonymous-agent',
+        ports: { cloud },
+      });
+      await expect(
+        localTarget(root, 'anonymous:anonymous-agent'),
+      ).rejects.toThrow(/no saved local configuration/);
+    }
+    expect(server.requests).toEqual([]);
+  });
+
   test('refuses a deployment it cannot identify', async () => {
     const server = await serve((_attempt, response) => {
       response.end('anonymous-other');
@@ -393,10 +427,9 @@ describe('connect', () => {
       'function-spec --prod',
       'run sync:begin {} --prod',
     ]);
-    expect(server.requests.every(({ url }) => url === '/api/query')).toBe(true);
+    expect(server.requests.map(({ url }) => url)).toEqual(['/api/query']);
     expect(warn).toHaveBeenCalledOnce();
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/HTTP 403/);
     expect(String(warn.mock.calls[0]?.[0])).not.toContain(SECRET);
-    // Two real waits between the refused attempts add six seconds.
-  }, 20_000);
+  });
 });
