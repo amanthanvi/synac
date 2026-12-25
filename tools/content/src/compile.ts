@@ -547,6 +547,20 @@ export function compileContent(
   const classificationSenses: CompiledSense[] = [];
   const suppressedKeys = new Set<string>();
 
+  // Built once per source: a map per contribution makes compiling quadratic.
+  // The first bundle for a source wins; within it, the last duplicate key wins.
+  const documentsBySource = new Map<
+    string,
+    Map<string, BundleFile['documents'][number]>
+  >();
+  for (const bundle of input.bundles) {
+    if (documentsBySource.has(bundle.source)) continue;
+    documentsBySource.set(
+      bundle.source,
+      new Map(bundle.documents.map((doc) => [doc.key, doc])),
+    );
+  }
+
   const orderedMerged = [...merged.values()].sort((a, b) =>
     entryKey(a.entryType, a.slug).localeCompare(entryKey(b.entryType, b.slug)),
   );
@@ -570,17 +584,14 @@ export function compileContent(
     const suppressSenses = new Set(override?.suppressSenses ?? []);
     const usedSuppressions = new Set<string>();
     for (const { source, entry } of contributions) {
-      const bundle = input.bundles.find((b) => b.source === source.slug);
-      const documents = new Map(
-        (bundle?.documents ?? []).map((doc) => [doc.key, doc]),
-      );
+      const documents = documentsBySource.get(source.slug);
       for (const sense of entry.senses) {
         const namespacedKey = `${source.slug}:${sense.key}`;
         if (suppressSenses.has(namespacedKey)) {
           usedSuppressions.add(namespacedKey);
           continue;
         }
-        const document = documents.get(sense.citation.documentKey);
+        const document = documents?.get(sense.citation.documentKey);
         const definitionText = markdownToText(sense.definitionMd);
         const citations: CompiledCitation[] = document
           ? [

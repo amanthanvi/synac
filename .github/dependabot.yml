@@ -3,14 +3,15 @@ updates:
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:
-      interval: 'weekly'
-      day: 'monday'
+      interval: 'monthly'
       time: '05:00'
       timezone: 'Etc/UTC'
     open-pull-requests-limit: 10
     groups:
-      # One pull request a week for the low-risk moves. Majors stay separate
-      # so each one gets its own review.
+      # One pull request a month for the low-risk moves. Weekly ones were mostly
+      # replaced before anyone merged them, and each one runs every required
+      # check. Majors stay separate so each one gets its own review. Security
+      # updates ignore this schedule and still open as advisories land.
       npm-minor-and-patch:
         applies-to: version-updates
         update-types:
@@ -27,8 +28,7 @@ updates:
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
-      interval: 'weekly'
-      day: 'monday'
+      interval: 'monthly'
       time: '05:00'
       timezone: 'Etc/UTC'
     open-pull-requests-limit: 10

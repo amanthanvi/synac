@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { GeistMono } from 'geist/font/mono';
-import { GeistSans } from 'geist/font/sans';
 
+import { fontClassNames } from '@/fonts';
 import { getSiteUrl } from '@/lib/sitemap';
 import { PageShell } from '@/components/PageShell';
 import { SiteFooter } from '@/components/SiteFooter';
@@ -62,11 +61,7 @@ export default async function RootLayout({
   const nonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`${GeistSans.variable} ${GeistMono.variable}`}
-    >
+    <html lang="en" suppressHydrationWarning className={fontClassNames}>
       <head>
         <script
           nonce={nonce}
