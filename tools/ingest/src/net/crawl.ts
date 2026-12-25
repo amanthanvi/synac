@@ -8,6 +8,8 @@ import {
 const DEFAULT_MIN_DELAY_MS = 250;
 const ROBOTS_TIMEOUT_MS = 10_000;
 const ROBOTS_MAX_BYTES = 512 * 1024;
+/** Waits before the second and third try of a page that failed in transit. */
+const DEFAULT_RETRY_DELAYS_MS = [2_000, 10_000];
 
 export type RobotsRules = {
   rules: Array<{ allow: boolean; path: string }>;
@@ -93,6 +95,33 @@ export function isPathAllowed(robots: RobotsRules, path: string): boolean {
   return best ? best.allow : true;
 }
 
+const TRANSIENT_CODES = new Set([
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ESERVFAIL',
+  'ETIMEOUT',
+  'ETIMEDOUT',
+]);
+
+/**
+ * True for a timeout or a dropped connection, which another try can fix. A
+ * blocked host, a wrong content type, or an oversized body fails the same way
+ * every time, so those are never retried.
+ */
+export function isTransientFetchError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+  // Node's fetch reports network failures as these two TypeErrors.
+  if (error instanceof TypeError)
+    return error.message === 'fetch failed' || error.message === 'terminated';
+  return (
+    'code' in error &&
+    typeof error.code === 'string' &&
+    TRANSIENT_CODES.has(error.code)
+  );
+}
+
 export type Crawler = {
   fetch(options: SafeFetchOptions): Promise<SafeFetchResult>;
 };
@@ -101,14 +130,21 @@ export type Crawler = {
  * Wraps a fetch implementation with per-host robots.txt rules and a per-host
  * minimum delay between request starts. Concurrency is untouched: callers still
  * run in parallel, they just take paced turns at the starting line.
+ *
+ * A page that times out or loses its connection is tried again, so one slow
+ * response does not discard a crawl of thousands of pages. Retries take a paced
+ * turn like any other request.
  */
 export function createCrawler(input: {
   userAgent: string;
   fetchImpl?: FetchImpl;
   minDelayMs?: number;
+  /** One entry per retry; an empty list turns retries off. */
+  retryDelaysMs?: number[];
 }): Crawler {
   const fetchImpl = input.fetchImpl ?? safeFetch;
   const minDelayMs = input.minDelayMs ?? DEFAULT_MIN_DELAY_MS;
+  const retryDelaysMs = input.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const robotsByHost = new Map<string, Promise<RobotsRules>>();
   const nextStartByHost = new Map<string, number>();
 
@@ -162,11 +198,21 @@ export function createCrawler(input: {
         throw new Error(`Blocked by robots.txt: ${options.url}`);
       }
 
-      await reserveStart(
-        url.hostname,
-        Math.max(minDelayMs, rules.crawlDelayMs ?? 0),
-      );
-      return fetchImpl(options);
+      const delayMs = Math.max(minDelayMs, rules.crawlDelayMs ?? 0);
+      for (let attempt = 0; ; attempt += 1) {
+        await reserveStart(url.hostname, delayMs);
+        try {
+          return await fetchImpl(options);
+        } catch (error) {
+          const retryDelayMs = retryDelaysMs[attempt];
+          if (retryDelayMs === undefined || !isTransientFetchError(error))
+            throw error;
+          console.warn(
+            `[crawl] retry ${attempt + 1}/${retryDelaysMs.length} for ${options.url}: ${(error as Error).message}`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        }
+      }
     },
   };
 }

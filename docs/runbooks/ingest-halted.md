@@ -9,6 +9,8 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - A failing adapter prints a failure line naming the source slug and the error
   in the "Regenerate bundles" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
+- `[crawl] retry` lines are pages that timed out or lost their connection. The
+  crawler tries a page three times. A run fails only when all three fail.
 - `pnpm content:check` failures mean the regenerated bundle violates the
   content schema. Treat that as an adapter bug.
 

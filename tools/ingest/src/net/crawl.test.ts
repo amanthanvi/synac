@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createCrawler, isPathAllowed, parseRobotsTxt } from './crawl.js';
+import {
+  createCrawler,
+  isPathAllowed,
+  isTransientFetchError,
+  parseRobotsTxt,
+} from './crawl.js';
 import type { SafeFetchOptions, SafeFetchResult } from './safeFetch.js';
 
 function response(url: string, body: string, status = 200): SafeFetchResult {
@@ -225,5 +230,89 @@ describe('createCrawler', () => {
     await pending;
 
     expect(starts).toEqual([0, 1000]);
+  });
+
+  describe('retries', () => {
+    const PAGE_URL = 'https://example.gov/glossary/term/a';
+    const timeout = () =>
+      new DOMException('This operation was aborted', 'AbortError');
+
+    /** Fails the page with each error in turn, then answers it. */
+    function setup(errors: Error[]) {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const starts: number[] = [];
+      const fetchImpl = vi.fn((options: SafeFetchOptions) => {
+        if (options.url.endsWith('/robots.txt'))
+          return Promise.resolve(response(options.url, '', 404));
+        starts.push(Date.now());
+        const error = errors.shift();
+        return error
+          ? Promise.reject(error)
+          : Promise.resolve(response(options.url, '<html></html>'));
+      });
+      const crawler = createCrawler({
+        userAgent: 'test',
+        fetchImpl,
+        minDelayMs: 250,
+        retryDelaysMs: [1000, 3000],
+      });
+      const settled = crawler
+        .fetch({ ...PAGE_OPTIONS, url: PAGE_URL })
+        .then((res) => res.status)
+        .catch((error: unknown) => (error as Error).message);
+      return { settled, starts };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('tries a page again after a timeout and a dropped connection', async () => {
+      const { settled, starts } = setup([
+        timeout(),
+        new TypeError('fetch failed'),
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(200);
+      expect(starts).toEqual([0, 1000, 4000]);
+    });
+
+    it('gives up with the last error once every retry is spent', async () => {
+      const { settled, starts } = setup([timeout(), timeout(), timeout()]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe('This operation was aborted');
+      expect(starts).toHaveLength(3);
+    });
+
+    it('does not retry a failure that would repeat', async () => {
+      const { settled, starts } = setup([
+        new Error('Forbidden hostname: localhost'),
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe('Forbidden hostname: localhost');
+      expect(starts).toEqual([0]);
+    });
+  });
+});
+
+describe('isTransientFetchError', () => {
+  it('accepts coded DNS errors and rejects anything else', () => {
+    expect(
+      isTransientFetchError(
+        Object.assign(new Error('queryA'), { code: 'ETIMEOUT' }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientFetchError(
+        Object.assign(new Error('queryA'), { code: 'EREFUSED' }),
+      ),
+    ).toBe(false);
+    expect(isTransientFetchError(new TypeError('Invalid URL'))).toBe(false);
+    expect(isTransientFetchError('aborted')).toBe(false);
   });
 });
