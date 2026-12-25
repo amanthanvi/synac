@@ -288,6 +288,47 @@ describe('createCrawler', () => {
       expect(starts).toHaveLength(3);
     });
 
+    it('waits for a paced turn when the retry delay is shorter than Crawl-delay', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const starts: Array<[string, number]> = [];
+      const fetchImpl = vi.fn((options: SafeFetchOptions) => {
+        if (options.url.endsWith('/robots.txt'))
+          return Promise.resolve(
+            response(options.url, 'User-agent: *\nCrawl-delay: 5'),
+          );
+        starts.push([options.url.slice(-1), Date.now()]);
+        return starts.length === 1
+          ? Promise.reject(timeout())
+          : Promise.resolve(response(options.url, '<html></html>'));
+      });
+      const crawler = createCrawler({
+        userAgent: 'test',
+        fetchImpl,
+        minDelayMs: 250,
+        retryDelaysMs: [1000],
+      });
+
+      const pending = Promise.all(
+        ['a', 'b'].map((slug) =>
+          crawler.fetch({
+            ...PAGE_OPTIONS,
+            url: `https://example.gov/glossary/term/${slug}`,
+          }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(12_000);
+      await pending;
+
+      // Page b already holds the turn at 5 s, so the retry of a goes at 10 s.
+      expect(starts).toEqual([
+        ['a', 0],
+        ['b', 5000],
+        ['a', 10_000],
+      ]);
+    });
+
     it('does not retry a failure that would repeat', async () => {
       const { settled, starts } = setup([
         new Error('Forbidden hostname: localhost'),
