@@ -15,7 +15,8 @@ without this call a merged content change can stay invisible for up to a day,
 until the cache entry expires on its own. The step retries up to five times when
 the site is unreachable or answers with a server error. It also runs when the
 sync step fails, because a sync can fail after it activates the new generation.
-If the step still fails, re-run the failed job.
+If the step still fails, re-run the failed job, unless a newer run has finished
+since: a re-run deploys its own older commit.
 
 There is no manual deploy trigger. `workflow_dispatch` was removed from the
 `Deploy` workflow. To force a redeploy, push to `main`:

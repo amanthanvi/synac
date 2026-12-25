@@ -104,7 +104,10 @@ export const readRecentEntries = cache(
   ),
 );
 
-/** For the health check, which has to notice an outage sooner than a page. */
+/**
+ * For the health check. It keeps answering from a stored copy while the backend
+ * is down, but the failed refresh is logged. A day would delay that log line.
+ */
 export const readBackendHealth = cached(
   'health',
   () =>

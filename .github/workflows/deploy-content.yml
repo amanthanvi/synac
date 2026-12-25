@@ -48,6 +48,9 @@ jobs:
 
       - name: Sync content into Convex
         id: sync
+        # Below the job's limit: a job that runs out of time counts as cancelled,
+        # and then the step below would not run.
+        timeout-minutes: 20
         run: pnpm --filter @synac/content-tools sync -- --prod
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
