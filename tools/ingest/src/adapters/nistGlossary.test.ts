@@ -4,6 +4,7 @@ import { sourceFileSchema } from '@synac/content-tools';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SafeFetchOptions, SafeFetchResult } from '../net/safeFetch.js';
+import { INDEX_URL, siteFile } from './__fixtures__/nistSite.js';
 import {
   parseNistTermPage,
   runNistGlossary,
@@ -26,9 +27,6 @@ const source = sourceFileSchema.parse({
   lastVerifiedAt: '2026-07-01',
 });
 
-const INDEX_URL = 'https://csrc.nist.gov/glossary';
-const ROBOTS_URL = 'https://csrc.nist.gov/robots.txt';
-
 function fixture(name: string): string {
   return readFileSync(
     new URL(`./__fixtures__/${name}`, import.meta.url),
@@ -50,11 +48,6 @@ function htmlResponse(
     body: Buffer.from(body),
     sha256,
   };
-}
-
-/** csrc.nist.gov redirects /robots.txt to an HTML page, which parses to no rules. */
-function robotsHtml(url: string): Promise<SafeFetchResult> {
-  return Promise.resolve(htmlResponse(url, '<html></html>', 'b'.repeat(64)));
 }
 
 describe('nist glossary term page parsing', () => {
@@ -204,7 +197,8 @@ describe('nist glossary ingest', () => {
       '<a href="/glossary/term/security_domain">security domain</a>',
     ].join('');
     const fetchImpl = vi.fn((options: SafeFetchOptions) => {
-      if (options.url === ROBOTS_URL) return robotsHtml(options.url);
+      const file = siteFile(options.url);
+      if (file) return file;
       if (options.url === INDEX_URL) {
         return Promise.resolve(
           htmlResponse(INDEX_URL, indexHtml, 'a'.repeat(64)),
@@ -269,7 +263,8 @@ describe('nist glossary ingest', () => {
 
     const fetchFor = (definition: string, sha: string) =>
       vi.fn((options: SafeFetchOptions) => {
-        if (options.url === ROBOTS_URL) return robotsHtml(options.url);
+        const file = siteFile(options.url);
+        if (file) return file;
         if (options.url === INDEX_URL) {
           return Promise.resolve(
             htmlResponse(INDEX_URL, indexHtml, 'a'.repeat(64)),
@@ -304,9 +299,9 @@ describe('nist glossary ingest', () => {
       'Corrected definition.',
     );
     expect(current.entries[0]?.senses[0]?.key).toBe('zero-trust');
-    // robots.txt, index, term page.
-    expect(firstFetch).toHaveBeenCalledTimes(3);
-    expect(secondFetch).toHaveBeenCalledTimes(3);
+    // robots.txt, index, export, term page.
+    expect(firstFetch).toHaveBeenCalledTimes(4);
+    expect(secondFetch).toHaveBeenCalledTimes(4);
   });
 
   it('fetches terms concurrently while preserving discovery-order dedupe and concise progress', async () => {
@@ -331,7 +326,8 @@ describe('nist glossary ingest', () => {
       });
 
     const fetchImpl = vi.fn(async (options: SafeFetchOptions) => {
-      if (options.url === ROBOTS_URL) return robotsHtml(options.url);
+      const file = siteFile(options.url);
+      if (file) return file;
       if (options.url === INDEX_URL)
         return htmlResponse(INDEX_URL, indexHtml, 'a'.repeat(64));
 
@@ -369,7 +365,7 @@ describe('nist glossary ingest', () => {
       expect(maxActive).toBe(8);
       expect(completionOrder[0]).toBe(8);
       expect(
-        fetchImpl.mock.calls.slice(2).map(([options]) => options.url),
+        fetchImpl.mock.calls.slice(3).map(([options]) => options.url),
       ).toEqual(termUrls);
       expect(
         bundle.entries.find((entry) => entry.slug === 'shared-term')?.senses[0]
@@ -400,7 +396,8 @@ describe('nist glossary ingest', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
     const fetchImpl = vi.fn((options: SafeFetchOptions) => {
-      if (options.url === ROBOTS_URL) return robotsHtml(options.url);
+      const file = siteFile(options.url);
+      if (file) return file;
       if (options.url === INDEX_URL) {
         return Promise.resolve(
           htmlResponse(INDEX_URL, indexHtml, 'a'.repeat(64)),
@@ -440,7 +437,7 @@ describe('nist glossary ingest', () => {
         },
       );
 
-      await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(10));
+      await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(11));
       rejectFirst(new Error('term fetch failed'));
       await Promise.resolve();
       await Promise.resolve();
@@ -449,7 +446,7 @@ describe('nist glossary ingest', () => {
       for (const release of releaseInFlight) release();
 
       await expect(run).rejects.toThrow('term fetch failed');
-      expect(fetchImpl).toHaveBeenCalledTimes(10);
+      expect(fetchImpl).toHaveBeenCalledTimes(11);
     } finally {
       for (const release of releaseInFlight) release();
       log.mockRestore();
@@ -483,7 +480,8 @@ describe('nist entries survive a bad crawl', () => {
       now: new Date('2026-07-02T00:00:00Z'),
       minRequestDelayMs: 0,
       fetch: ({ url }) => {
-        if (url === ROBOTS_URL) return robotsHtml(url);
+        const file = siteFile(url);
+        if (file) return file;
         const slug = url.split('/term/')[1];
         if (!slug)
           return Promise.resolve(

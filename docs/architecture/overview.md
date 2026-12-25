@@ -111,6 +111,12 @@ block the rest, then folds the sources that changed and passed
 `content:check` into a single pull request; review happens as ordinary PR
 review.
 
+NIST asks for 10 seconds between requests, so its crawl takes about 14 hours. It
+runs as four jobs, one after another, that hand over finished pages. The adapter
+reads NIST's daily export only to skip the terms that have no definition. All
+published text comes from the live pages, because the export keeps definitions
+that NIST has withdrawn.
+
 ## Decisions of record
 
 - No accounts, no admin surface: all write paths are pull requests;

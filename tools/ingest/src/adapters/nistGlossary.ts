@@ -5,8 +5,10 @@ import {
   isInitialism,
   isInitialismOf,
 } from '../classify.js';
-import { createCrawler } from '../net/crawl.js';
-import { safeFetch } from '../net/safeFetch.js';
+import { createCrawler, isTransientFetchError } from '../net/crawl.js';
+import { safeFetch, type SafeFetchResult } from '../net/safeFetch.js';
+import { unzipSingleFile } from '../net/zip.js';
+import { CrawlPaused, openProgress } from '../progress.js';
 import {
   extractAllByIdPrefix,
   extractFirstById,
@@ -40,6 +42,9 @@ const MAX_ALIASES = 50;
 const MAX_RELATIONSHIPS = 100;
 const TERM_PATH_PREFIX = '/glossary/term/';
 const TERM_URL_BASE = 'https://csrc.nist.gov';
+const EXPORT_PATH = '/csrc/media/glossary/glossary-export.zip';
+const EXPORT_MAX_BYTES = 20 * 1024 * 1024;
+const EXPORT_MAX_JSON_BYTES = 200 * 1024 * 1024;
 
 export type ParsedNistSense = {
   /** N from `term-def-text-N`; used for the sense key and locator. */
@@ -58,6 +63,12 @@ export type ParsedNistTerm = {
   /** Term slugs linked from the abbreviation block that are not real short forms. */
   seeAlso: string[];
 };
+
+/** What the crawl keeps of a term page once it is parsed. */
+type NistPage = Pick<
+  SafeFetchResult,
+  'url' | 'status' | 'contentType' | 'sha256' | 'etag' | 'lastModified'
+> & { fetchedAt: string; parsed: ParsedNistTerm | null };
 
 type RawVariant = { text: string; href: string | null };
 
@@ -197,9 +208,42 @@ export function termSlugFromUrl(termUrl: string): string | null {
 
 const documentKeyFor = (slug: string) => `term-${slug}`;
 
+const termId = (termUrl: string) =>
+  lastPathSegment(new URL(termUrl, TERM_URL_BASE)).toLowerCase();
+
+/**
+ * Ids of the terms that NIST's daily export lists without a definition. About
+ * half the glossary is only a pointer to another term, and those pages have
+ * nothing to ingest.
+ *
+ * The export must not supply text: it keeps definitions from superseded
+ * publications that the live pages no longer show.
+ */
+export function termsWithoutDefinition(archive: Buffer): Set<string> {
+  const json = unzipSingleFile(archive, EXPORT_MAX_JSON_BYTES)
+    .toString('utf8')
+    .replace(/^\uFEFF/, '');
+  const { parentTerms } = JSON.parse(json) as {
+    parentTerms?: Array<{ link: string; definitions: unknown }>;
+  };
+  if (!Array.isArray(parentTerms) || parentTerms.length === 0)
+    throw new Error('NIST glossary export lists no terms');
+  return new Set(
+    parentTerms
+      .filter((term) => term.definitions === null)
+      .map((term) => termId(term.link)),
+  );
+}
+
 export async function runNistGlossary(
   ctx: AdapterContext,
 ): Promise<BundleFile> {
+  const progress =
+    ctx.progress &&
+    openProgress<NistPage>(ctx.progress, ADAPTER_VERSION, ctx.now);
+  if (progress?.finished)
+    throw new CrawlPaused('this run already finished the crawl');
+
   const base = new URL(ctx.source.baseUrl);
   const origin = base.origin;
   const allowedHosts = [base.hostname];
@@ -207,7 +251,7 @@ export async function runNistGlossary(
   const crawler = createCrawler({
     userAgent: USER_AGENT,
     fetchImpl: ctx.fetch ?? safeFetch,
-    minDelayMs: ctx.minRequestDelayMs,
+    minDelayMs: ctx.minRequestDelayMs ?? 10_000,
   });
 
   // Only term pages revalidate: a 304 on the index or a letter page would leave
@@ -264,6 +308,23 @@ export async function runNistGlossary(
     throw new Error(`NIST glossary index lists no terms: ${indexUrl}`);
   }
 
+  const exportUrl = new URL(EXPORT_PATH, origin).toString();
+  const exportRes = await crawler.fetch({
+    url: exportUrl,
+    allowedHosts,
+    allowedContentTypePrefixes: ['application/x-zip', 'application/zip'],
+    maxRedirects: 3,
+    timeoutMs: 60_000,
+    maxBytes: EXPORT_MAX_BYTES,
+    headers: { 'user-agent': USER_AGENT },
+  });
+  if (exportRes.status !== 200) {
+    throw new Error(
+      `NIST glossary export fetch failed (${exportRes.status}) for ${exportUrl}`,
+    );
+  }
+  const withoutDefinition = termsWithoutDefinition(exportRes.body);
+
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const documents: DraftDocument[] = [
     {
@@ -286,34 +347,85 @@ export async function runNistGlossary(
     INDEX_DOCUMENT_KEY,
     ...listedTerms.map((url) => documentKeyFor(termSlugFromUrl(url) ?? '')),
   ]);
+  // A term this bundle already has is always checked, whatever the export says.
+  const previousKeys = new Set(ctx.previous?.documents.map((doc) => doc.key));
+  const listedToFetch = listedTerms.filter(
+    (url) =>
+      !withoutDefinition.has(termId(url)) ||
+      previousKeys.has(documentKeyFor(termSlugFromUrl(url) ?? '')),
+  );
   const termsToFetch = [
-    ...listedTerms,
+    ...listedToFetch,
     ...unlistedPreviousUrls(ctx.previous, listedKeys),
   ];
-  const fetchedTerms = termsToFetch.map((termUrl) => ({
-    termUrl,
-    result: undefined as Awaited<ReturnType<typeof fetchPage>> | undefined,
-  }));
+  const pages = progress?.pages ?? new Map<string, NistPage>();
+  const failures = new Map<string, string>();
+  const queue = termsToFetch.filter((url) => !pages.has(url));
+  const total = termsToFetch.length;
   let nextTermIndex = 0;
-  let completedTerms = 0;
-  let nextProgress = PROGRESS_INTERVAL;
+  let completedTerms = total - queue.length;
+  let nextProgress = completedTerms + PROGRESS_INTERVAL;
+  let paused = false;
   let failed = false;
   let firstError: unknown;
-  const workerCount = Math.min(TERM_FETCH_CONCURRENCY, fetchedTerms.length);
+  const workerCount = Math.min(TERM_FETCH_CONCURRENCY, queue.length);
 
+  const skipped = listedTerms.length - listedToFetch.length;
+  if (skipped > 0)
+    console.log(
+      `[nist-glossary] skipping ${skipped} terms without a definition`,
+    );
+  if (completedTerms > 0)
+    console.log(`[nist-glossary] resuming after ${completedTerms} term pages`);
   console.log(
-    `[nist-glossary] fetching ${fetchedTerms.length} term pages (concurrency ${workerCount})`,
+    `[nist-glossary] fetching ${queue.length} term pages (concurrency ${workerCount})`,
   );
+
+  const fetchTerm = async (termUrl: string) => {
+    let failure: string;
+    try {
+      const res = await fetchPage(termUrl, true);
+      if (res.status === 200 || res.status === 304 || isGone(res.status)) {
+        const page: NistPage = {
+          url: termUrl,
+          status: res.status,
+          contentType: res.contentType,
+          sha256: res.sha256,
+          etag: res.etag,
+          lastModified: res.lastModified,
+          fetchedAt,
+          parsed:
+            res.status === 200
+              ? parseNistTermPage(res.body.toString('utf8'))
+              : null,
+        };
+        if (progress) progress.add(page);
+        else pages.set(termUrl, page);
+        return;
+      }
+      failure = `HTTP ${res.status}`;
+    } catch (error) {
+      if (!isTransientFetchError(error)) throw error;
+      failure = (error as Error).message;
+    }
+
+    // One bad page keeps its previous copy instead of ending a long crawl. The
+    // crawler itself gives up when many pages fail in a row.
+    failures.set(termUrl, failure);
+  };
 
   const fetchWorker = async () => {
     while (!failed) {
-      const index = nextTermIndex;
+      const termUrl = queue[nextTermIndex];
+      if (!termUrl) return;
+      if (ctx.stopAt !== undefined && Date.now() >= ctx.stopAt) {
+        paused = true;
+        return;
+      }
       nextTermIndex += 1;
-      const term = fetchedTerms[index];
-      if (!term) return;
 
       try {
-        term.result = await fetchPage(term.termUrl, true);
+        await fetchTerm(termUrl);
       } catch (error) {
         if (!failed) {
           failed = true;
@@ -322,12 +434,9 @@ export async function runNistGlossary(
         return;
       }
       completedTerms += 1;
-      if (
-        completedTerms >= nextProgress ||
-        completedTerms === fetchedTerms.length
-      ) {
+      if (completedTerms >= nextProgress || completedTerms === total) {
         console.log(
-          `[nist-glossary] fetched ${completedTerms}/${fetchedTerms.length} term pages`,
+          `[nist-glossary] fetched ${completedTerms}/${total} term pages`,
         );
         while (nextProgress <= completedTerms)
           nextProgress += PROGRESS_INTERVAL;
@@ -337,21 +446,21 @@ export async function runNistGlossary(
 
   await Promise.all(Array.from({ length: workerCount }, fetchWorker));
   if (failed) throw firstError;
+  if (paused)
+    throw new CrawlPaused(
+      `paused after ${completedTerms} of ${total} term pages; the next job carries on`,
+    );
 
-  for (const { termUrl, result: res } of fetchedTerms) {
-    if (!res)
-      throw new Error(
-        `NIST glossary term fetch produced no result for ${termUrl}`,
-      );
+  for (const termUrl of termsToFetch) {
+    const page = pages.get(termUrl);
     const termSlug = termSlugFromUrl(termUrl);
     if (!termSlug) continue;
     const documentKey = documentKeyFor(termSlug);
     // A page the index still lists is more likely down than gone.
-    if (isGone(res.status) && !listedKeys.has(documentKey)) continue;
+    if (page && isGone(page.status) && !listedKeys.has(documentKey)) continue;
 
-    const parsed =
-      res.status === 200 ? parseNistTermPage(res.body.toString('utf8')) : null;
-    if (!parsed) {
+    const parsed = page?.parsed;
+    if (!page || !parsed) {
       // Unchanged (304), failing, or unreadable: carry the previous run's
       // document and the entries citing it forward. Their see-also targets
       // rejoin the pass below, which drops any target this run did not ingest.
@@ -364,12 +473,14 @@ export async function runNistGlossary(
       const kept = (reused?.entries ?? []).filter(
         (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
       );
-      if (res.status === 304 && reused) readPages += 1;
-      else if (kept.length > 0 || res.status !== 200) {
+      if (page?.status === 304 && reused) readPages += 1;
+      else if (kept.length > 0 || page?.status !== 200) {
+        const reason =
+          page && page.status !== 200
+            ? `HTTP ${page.status}`
+            : (failures.get(termUrl) ?? 'page did not parse');
         console.warn(
-          `[nist-glossary] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${termUrl}: ${
-            res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
-          }`,
+          `[nist-glossary] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${termUrl}: ${reason}`,
         );
       }
       if (
@@ -406,10 +517,10 @@ export async function runNistGlossary(
       key: documentKey,
       url: termUrl,
       title: parsed.title,
-      contentType: shortContentType(res.contentType, 'text/html'),
-      contentSha256: res.sha256,
-      fetchedAt,
-      ...documentValidators(res),
+      contentType: shortContentType(page.contentType, 'text/html'),
+      contentSha256: page.sha256,
+      fetchedAt: page.fetchedAt,
+      ...documentValidators(page),
     });
 
     const single = parsed.senses.length === 1;
@@ -454,7 +565,7 @@ export async function runNistGlossary(
     );
   }
 
-  return finalizeBundle({
+  const bundle = finalizeBundle({
     source: ctx.source,
     adapterVersion: ADAPTER_VERSION,
     documents,
@@ -462,4 +573,6 @@ export async function runNistGlossary(
     previous: ctx.previous,
     now: ctx.now,
   });
+  progress?.finish();
+  return bundle;
 }

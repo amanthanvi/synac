@@ -5,6 +5,7 @@ import {
 } from '@synac/content-tools';
 
 import type { FetchImpl } from './net/safeFetch.js';
+import type { ProgressFile } from './progress.js';
 
 export type DraftDocument = BundleFile['documents'][number];
 export type DraftEntry = Omit<BundleFile['entries'][number], 'updatedAt'>;
@@ -18,6 +19,10 @@ export type AdapterContext = {
   fetch?: FetchImpl;
   /** Per-host floor between request starts; defaults to the crawler's own floor. */
   minRequestDelayMs?: number;
+  /** Where a crawl too long for one job keeps its finished pages. */
+  progress?: ProgressFile;
+  /** Start no new page after this time, in epoch milliseconds. */
+  stopAt?: number;
 };
 
 export type Adapter = (ctx: AdapterContext) => Promise<BundleFile>;
