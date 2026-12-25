@@ -41,8 +41,10 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # The suite runs headless, so it needs only the headless shell. Lighthouse
+      # uses the Chrome that ships with the runner image.
       - name: Install Playwright chromium
-        run: pnpm --filter @synac/e2e exec playwright install --with-deps chromium
+        run: pnpm --filter @synac/e2e exec playwright install --with-deps --only-shell chromium
 
       - name: Start local Convex backend
         run: |
