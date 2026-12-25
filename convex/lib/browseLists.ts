@@ -1,3 +1,4 @@
+import { getDocumentSize } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 
@@ -19,9 +20,9 @@ const ITEMS_PER_CHUNK = 50;
  * A step reads every entry of a letter, and Convex stops a transaction at
  * 16 MiB. The largest letter has 849 entries, about 1.1 MB. In a corpus ten
  * times as large it had 8,490 entries, 11.2 MB. A letter above this limit gets
- * no list, and readers scan it.
+ * no list, and readers scan it. The build goes on with the next letter.
  */
-const MAX_LETTER_ENTRIES = 10_000;
+const MAX_LETTER_BYTES = 12 * 1024 * 1024;
 
 /** The build goes through these in order, one per step. */
 const LISTED_LETTERS = (['TERM', 'ACRONYM'] as const).flatMap((entryType) =>
@@ -136,13 +137,18 @@ export async function buildBrowseListStep(
 ): Promise<boolean> {
   const target = LISTED_LETTERS[step];
   if (!target) return false;
-  const entries = await letterEntries(
+  const entries: Doc<'entries'>[] = [];
+  let bytes = 0;
+  for await (const entry of letterEntries(
     ctx,
     syncVersion,
     target.entryType,
     target.letter,
-  ).take(MAX_LETTER_ENTRIES + 1);
-  if (entries.length > MAX_LETTER_ENTRIES) return true;
+  )) {
+    bytes += getDocumentSize(entry);
+    if (bytes > MAX_LETTER_BYTES) return true;
+    entries.push(entry);
+  }
   const tags = await browseTags(ctx, syncVersion);
   for (const sort of ['title', 'updated'] as const) {
     const list = { syncVersion, ...target, sort };

@@ -247,8 +247,8 @@ export const readEntrySlugs = cache(
   (entryType: EntryType): Promise<EntrySlugRecord[]> =>
     collectEntrySlugs({
       entryType,
-      fetchPage: ({ cursor, expectedVersion, restarted }) =>
-        (restarted ? fetchEntrySlugsPage : readEntrySlugsPage)(
+      fetchPage: ({ cursor, expectedVersion, fresh }) =>
+        (fresh ? fetchEntrySlugsPage : readEntrySlugsPage)(
           entryType,
           cursor,
           expectedVersion,

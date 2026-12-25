@@ -21,6 +21,13 @@ async function slugLists(ctx: DatabaseCtx, syncVersion: string) {
     .unique();
 }
 
+export async function hasSlugLists(
+  ctx: DatabaseCtx,
+  syncVersion: string,
+): Promise<boolean> {
+  return (await slugLists(ctx, syncVersion))?.ready ?? false;
+}
+
 /**
  * Creates empty lists for a generation. Rows can already exist for it when a
  * rollback removed the functions that prune them. Those go first. If more are

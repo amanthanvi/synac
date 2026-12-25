@@ -169,6 +169,24 @@ describe('entry slug lists', () => {
     expect(await slugRows(t)).toEqual(before);
   });
 
+  test('an unchanged sync keeps what a running rebuild has stored', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    await dropSlugRows(t);
+    for (let step = 0; step < 2; step += 1)
+      await t.mutation(internal.sync.rebuildSlugLists, { syncVersion: 'v1' });
+    const partial = await slugRows(t);
+    expect(partial.lists).toMatchObject([{ ready: false }]);
+    expect(partial.chunks).toHaveLength(1);
+
+    await stageDataset(t, 'v1', small);
+    await runScheduled(t);
+    const done = await slugRows(t);
+    expect(done.lists).toMatchObject([{ ready: true }]);
+    expect(done.chunks.map((row) => row._id)).toContain(partial.chunks[0]?._id);
+    expect(await readAll(t, 'TERM')).toEqual({ slugs: smallTerms, pages: 1 });
+  });
+
   test('readers get complete lists at every step of a rebuild', async () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);

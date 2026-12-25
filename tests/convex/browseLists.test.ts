@@ -104,14 +104,23 @@ function titles(result: Browse) {
 }
 
 /** Adds more entries than one fixture batch can hold. */
-async function insertEntries(t: TestConvex, prefix: string, count: number) {
+async function insertEntries(
+  t: TestConvex,
+  prefix: string,
+  count: number,
+  summaryText?: string,
+) {
   await t.run(async (ctx) => {
     for (let index = 0; index < count; index += 1) {
       const { senses: _senses, ...row } = entry(
         `${prefix}${String(index).padStart(5, '0')}`,
         index,
       );
-      await ctx.db.insert('entries', { ...row, syncVersion: 'v1' });
+      await ctx.db.insert('entries', {
+        ...row,
+        ...(summaryText === undefined ? {} : { summaryText }),
+        syncVersion: 'v1',
+      });
     }
   });
 }
@@ -380,12 +389,12 @@ describe('browse lists', () => {
   test('a letter too large for one step is scanned, and the others are not', async () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
-    await insertEntries(t, 'Q', 10_001);
+    await insertEntries(t, 'Q', 26, 'x'.repeat(500_000));
     await runScheduled(t);
-    expect((await browse(t, { letter: 'q' })).totalMatches).toBe(1_000);
+    expect((await browse(t, { letter: 'q' })).totalMatches).toBe(26);
     expect(await servedFromList(t, 'q')).toBe(false);
     expect(await servedFromList(t, 'r')).toBe(true);
     await stageDataset(t, 'v1', small);
     expect(await pendingBuilds(t)).toBe(0);
-  }, 30_000);
+  });
 });
