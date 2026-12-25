@@ -62,16 +62,43 @@ export async function enforceRateLimit(
   return consumeRateLimit(deriveRateLimitKey(headers));
 }
 
+/** The same budget as the limiter's, see convex/rateLimit.ts. */
+const LOCAL_LIMIT = 60;
+const LOCAL_WINDOW_MS = 60_000;
+
+let localWindow = { endsAt: 0, used: new Map<string, number>() };
+
+/**
+ * Counts in this server's memory. It is looser than the real limiter, because
+ * every server instance counts for itself, but it needs no backend.
+ */
+function consumeLocally(key: string): RateLimitVerdict {
+  const now = Date.now();
+  if (now >= localWindow.endsAt)
+    localWindow = { endsAt: now + LOCAL_WINDOW_MS, used: new Map() };
+  const used = (localWindow.used.get(key) ?? 0) + 1;
+  localWindow.used.set(key, used);
+  return used <= LOCAL_LIMIT
+    ? { allowed: true, retryAfterSeconds: 0 }
+    : {
+        allowed: false,
+        retryAfterSeconds: Math.ceil((localWindow.endsAt - now) / 1000),
+      };
+}
+
 /**
  * Page variant: a limiter that is unreachable must not turn a reader's search
- * into a 500, so an error here fails open and only a real refusal blocks.
+ * into a 500. The count in memory takes over instead, so a flood that slows the
+ * limiter down does not lift the limit.
  */
 export async function enforcePageRateLimit(
   headers: Headers,
 ): Promise<RateLimitVerdict> {
+  let key: string | null = null;
   try {
-    return await enforceRateLimit(headers);
+    key = deriveRateLimitKey(headers);
+    return await consumeRateLimit(key);
   } catch {
-    return { allowed: true, retryAfterSeconds: 0 };
+    return key ? consumeLocally(key) : { allowed: true, retryAfterSeconds: 0 };
   }
 }

@@ -42,8 +42,8 @@ const RETRY_DELAY_MS = 25;
 
 /**
  * Answer when a caller has too many requests of its own in line. It is a
- * refusal, not an error: the search page lets readers through on an error, so
- * an error here would let a flood past the limiter.
+ * refusal, not an error: on an error the search page falls back to a looser
+ * count in memory, so an error here would let more of a flood through.
  */
 const LINE_TOO_LONG: RateLimitVerdict = {
   allowed: false,
