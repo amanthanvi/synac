@@ -6,8 +6,13 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 ## Triage
 
 - Check the latest `Ingest` workflow runs (Actions tab) for failures.
+- Each source has its own `Regenerate <source>` job. A failed source is left out,
+  and the others still open a pull request, so a red run can still publish.
+- `Regenerate nist-csrc-glossary` runs out of time every week. NIST asks for 10
+  seconds between requests, which is about 28 hours of crawling. The other
+  sources are not affected.
 - A failing adapter prints a failure line naming the source slug and the error
-  in the "Regenerate bundles" step. Typical causes are a changed upstream
+  in the "Regenerate bundle" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
 - `[crawl] retry` lines are NIST pages that timed out, lost their connection, or
   answered 429 or 5xx. The crawler tries a page three times. After a third
