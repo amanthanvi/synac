@@ -20,7 +20,7 @@ Senses (multiple meanings) are first-class — one entry carries several sourced
 
 ## Operating Context
 
-Looked up mid-task from a browser, often beside terminals, ticket queues, or documents; sessions are short and purposeful. Content is ingested from authoritative sources (e.g. NIST, MITRE ATT&CK, ETSI) under their licenses; attribution and license notes are a legal and ethical requirement of display, not decoration.
+Looked up mid-task from a browser, often beside terminals, ticket queues, or documents; sessions are short and purposeful. Content is ingested from authoritative sources (e.g. NIST, MITRE ATT&CK, RFC 4949) under their licenses; attribution and license notes are a legal and ethical requirement of display, not decoration.
 
 ## Capabilities and Constraints
 
@@ -40,7 +40,7 @@ Looked up mid-task from a browser, often beside terminals, ticket queues, or doc
 
 ## Evidence on Hand
 
-Real published entries with sourced senses (NIST, MITRE ATT&CK, ETSI, etc.) live in the production Convex deployment; not reachable from this development sandbox, so design-time content uses labeled synthetic fixtures modeled on real entries (docs/assets/readme-*.png shows real production content). Do not fabricate sources, licenses, or citation text in shipped UI.
+Real published entries with sourced senses (NIST, MITRE ATT&CK, RFC 4949, etc.) are live at synac.app and stored in `content/`, which also seeds the local stack (docs/assets/readme-*.png shows real production content). Do not fabricate sources, licenses, or citation text in shipped UI.
 
 ## Product Principles
 
