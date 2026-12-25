@@ -48,11 +48,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-          cache: pnpm
 
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
+      # `pnpm audit` reads the lockfile, so this job needs no install. The SBOM
+      # job does: it reads license names from the installed packages.
       - name: Audit (high+)
         run: pnpm audit --audit-level high
 

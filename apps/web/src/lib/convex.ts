@@ -48,22 +48,37 @@ function getServiceKey(): string {
 }
 
 const CONTENT_TAG = 'content';
-const CONTENT_TTL_SECONDS = 3600;
+/**
+ * A backstop, not the refresh schedule: it limits how long a wrong entry lives
+ * when the deploy's tag drop is missed. See docs/architecture/overview.md.
+ */
+const CONTENT_TTL_SECONDS = 86_400;
+/**
+ * For reads whose key holds free text from the URL: a search, a typed filter or
+ * a tag name. Anyone can fill the cache with made-up text, so those entries
+ * leave sooner.
+ */
+const FREE_TEXT_TTL_SECONDS = 3_600;
+const HEALTH_TTL_SECONDS = 3_600;
 
 /**
  * Every content read goes through the Next data cache. The root layout reads
  * headers() for the CSP nonce, so rendering is always dynamic and the data
  * cache is the only caching layer; a content deploy drops it by calling
  * POST /api/v1/internal/revalidate with the `content` tag.
+ *
+ * Give a read a new `name` when the shape of its result changes. Values that the
+ * old code stored outlive a web deploy.
  */
 function cached<Args extends unknown[], Result>(
   name: string,
   run: (...args: Args) => Promise<Result>,
+  ttlSeconds: (...args: Args) => number = () => CONTENT_TTL_SECONDS,
 ): (...args: Args) => Promise<Result> {
   return (...args: Args) =>
     unstable_cache(() => run(...args), [name, JSON.stringify(args)], {
       tags: [CONTENT_TAG],
-      revalidate: CONTENT_TTL_SECONDS,
+      revalidate: ttlSeconds(...args),
     })();
 }
 
@@ -89,6 +104,17 @@ export const readRecentEntries = cache(
   ),
 );
 
+/**
+ * For the health check. It keeps answering from a stored copy while the backend
+ * is down, but the failed refresh is logged. A day would delay that log line.
+ */
+export const readBackendHealth = cached(
+  'health',
+  () =>
+    getClient().query(api.publicEntries.listRecent, { page: 1, pageSize: 1 }),
+  () => HEALTH_TTL_SECONDS,
+);
+
 export const readBrowsePage = cache(
   cached(
     'publicBrowse.browse',
@@ -110,6 +136,8 @@ export const readBrowsePage = cache(
         query,
         tagSlug,
       }),
+    (_entryType, _letter, _page, _pageSize, _sort, query, tagSlug) =>
+      query || tagSlug ? FREE_TEXT_TTL_SECONDS : CONTENT_TTL_SECONDS,
   ),
 );
 
@@ -130,6 +158,7 @@ export const readEntrySearch = cache(
         page,
         pageSize,
       }),
+    () => FREE_TEXT_TTL_SECONDS,
   ),
 );
 
@@ -148,6 +177,7 @@ export const readSenseSearch = cache(
         page,
         pageSize,
       }),
+    () => FREE_TEXT_TTL_SECONDS,
   ),
 );
 
