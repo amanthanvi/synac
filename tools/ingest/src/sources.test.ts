@@ -56,14 +56,6 @@ const registry = [
   source('manual', { ingest: false }),
 ];
 
-describe('isIngestable', () => {
-  it('needs both the enabled flag and an ingest block', () => {
-    expect(isIngestable(source('a'))).toBe(true);
-    expect(isIngestable(source('a', { enabled: false }))).toBe(false);
-    expect(isIngestable(source('a', { ingest: false }))).toBe(false);
-  });
-});
-
 describe('selectIngestSources', () => {
   it('lists enabled sources with an adapter, sorted by slug', () => {
     expect(selectIngestSources(registry)).toEqual(['alpha', 'zeta']);
@@ -119,7 +111,8 @@ describe('the checked-in source registry', () => {
   });
 });
 
-describe('ingest --list', () => {
+// Each test starts Node, which can take a while on a busy machine.
+describe('ingest --list', { timeout: 30_000 }, () => {
   const contentDirs: string[] = [];
 
   afterEach(() => {

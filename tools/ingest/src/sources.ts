@@ -12,7 +12,7 @@ export function isIngestable(source: SourceFile): source is IngestableSource {
   return source.enabled && source.ingest !== undefined;
 }
 
-/** Parses every `content/sources/*.json` file, sorted by slug. */
+/** Parses every `content/sources/*.json` file, in file name order. */
 export async function loadSourceRegistry(
   contentDir: string,
 ): Promise<SourceFile[]> {
