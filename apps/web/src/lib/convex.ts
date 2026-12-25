@@ -4,6 +4,7 @@ import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
 
 import { api } from '../../../../convex/_generated/api';
+import { createRateLimitQueue, type RateLimitVerdict } from './rateLimitQueue';
 import { collectEntrySlugs, type EntrySlugRecord } from './sitemapEntries';
 
 export type EntryType = 'TERM' | 'ACRONYM';
@@ -27,13 +28,16 @@ export type PublicSource = NonNullable<
 
 let client: ConvexHttpClient | null = null;
 
-function getClient(): ConvexHttpClient {
-  if (client) return client;
+function getConvexUrl(): string {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL ?? process.env.CONVEX_URL;
   if (!url) {
     throw new Error('NEXT_PUBLIC_CONVEX_URL (or CONVEX_URL) is not configured');
   }
-  client = new ConvexHttpClient(url);
+  return url;
+}
+
+function getClient(): ConvexHttpClient {
+  client ??= new ConvexHttpClient(getConvexUrl());
   return client;
 }
 
@@ -233,13 +237,26 @@ export const readEntrySlugs: (
   ),
 );
 
-/** Rate limiting is a write, so it never touches the content cache. */
-export async function consumeRateLimit(
-  key: string,
-): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
-  return getClient().mutation(api.rateLimit.consume, {
-    serviceKey: getServiceKey(),
-    scope: 'api_v1_search',
-    key,
-  });
+const rateLimitQueue = createRateLimitQueue();
+
+/**
+ * Rate limiting is a write, so it never touches the content cache.
+ *
+ * It does not use the shared client either: that client sends mutations one at
+ * a time for the whole process and never gives up on one, so a single slow call
+ * would hold up every caller. The queue decides order and timeout instead, and
+ * its key names the bucket: only calls for the same bucket wait for each other.
+ */
+export async function consumeRateLimit(key: string): Promise<RateLimitVerdict> {
+  const url = getConvexUrl();
+  const serviceKey = getServiceKey();
+  return rateLimitQueue.consume(key, (signal) =>
+    new ConvexHttpClient(url, {
+      fetch: (input, init) => fetch(input, { ...init, signal }),
+    }).mutation(api.rateLimit.consume, {
+      serviceKey,
+      scope: 'api_v1_search',
+      key,
+    }),
+  );
 }

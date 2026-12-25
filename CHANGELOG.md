@@ -6,6 +6,9 @@ The website also has an in-app changelog at `/changelog`. That view is curated f
 
 ## Unreleased
 
+- A slow or hung rate-limit check no longer holds up other callers of the API
+  and the search page. A check that gets no answer within 6 seconds counts as
+  failed.
 - Pages no longer prefetch the links they show, so a page view sends far fewer
   requests.
 - `robots.txt` disallows Meta's AI crawlers and three SEO and brand-monitoring

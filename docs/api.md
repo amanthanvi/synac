@@ -460,6 +460,10 @@ An over-budget request answers `429`:
 
 The `retry-after` response header carries the same number of seconds. Honor it.
 
+Requests from one caller are counted one after another. A caller with more than
+200 requests waiting, or whose request waits longer than 10 seconds behind its
+own others, gets a `429` with a `retry-after` of 1 second.
+
 If you are pulling more than a handful of entries, use the bulk export rather
 than crawling the listing endpoints.
 
