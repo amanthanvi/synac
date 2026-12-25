@@ -52,7 +52,7 @@ Several agents usually work in parallel worktrees on one PC, so every local job 
 ## Waiting less
 
 - Run a job that takes over two minutes in the background, work on something else, and let the harness tell you when it ends. This includes `pnpm gate` and CI checks. Loop with `sleep` only for something the harness cannot see, such as a server becoming ready, and give the loop a 60-second deadline.
-- Shell calls sent together still run one after another. To run independent slow commands side by side, join them with `&` and `wait` in one call.
+- Shell calls sent together still run one after another. To run independent slow commands side by side, start each with `&` in one call and `wait` on each PID, because a bare `wait` returns 0 even when a job failed.
 - Size a benchmark to finish in about a minute. Compare counts, bytes, and CPU time first: they hold on a busy machine and need no exclusive lock. Time latency last, alternating the two versions.
 
 ## Cloud Agent notes
