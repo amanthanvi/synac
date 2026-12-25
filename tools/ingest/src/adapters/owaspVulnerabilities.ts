@@ -133,7 +133,12 @@ export async function runOwaspVulnerabilities(
       documentKeyFor(vulnerabilitySlugFromUrl(url) ?? ''),
     ),
   ]);
-  pageUrls.push(...unlistedPreviousUrls(ctx.previous, listedKeys));
+  // The previous bundle may hold addresses from before the site moved hosts, and
+  // only the current host may be fetched, so keep the page name and rebase it.
+  for (const url of unlistedPreviousUrls(ctx.previous, listedKeys)) {
+    const page = new URL(url).pathname.split('/').filter(Boolean).pop();
+    if (page) pageUrls.push(new URL(page, indexUrl).toString());
+  }
 
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const documents: DraftDocument[] = [

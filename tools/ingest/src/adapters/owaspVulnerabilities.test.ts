@@ -338,6 +338,43 @@ describe('owasp entries survive a bad crawl', () => {
     expect(await slugsAfter(410)).toEqual(['other']);
   });
 
+  it('checks an unlisted page at the current address after the site moved', async () => {
+    const previous = await firstRun();
+    const moved = {
+      ...previous,
+      documents: previous.documents.map((doc) => ({
+        ...doc,
+        url: doc.url.replace(
+          'https://community.owasp.org/',
+          'https://owasp.org/www-community/',
+        ),
+      })),
+    };
+    const requested: string[] = [];
+    const current = await runOwaspVulnerabilities({
+      source,
+      previous: moved,
+      maxItems: 10,
+      now: new Date('2026-07-02T00:00:00Z'),
+      fetch: (options) => {
+        requested.push(options.url);
+        if (options.url === indexUrl)
+          return Promise.resolve(
+            htmlResponse(
+              indexUrl,
+              '<a href="/vulnerabilities/Other">b</a>',
+              'a'.repeat(64),
+            ),
+          );
+        const body = options.url === pageUrl ? pageHtml : '<p>No overview</p>';
+        return Promise.resolve(htmlResponse(options.url, body, 'b'.repeat(64)));
+      },
+    });
+
+    expect(requested).toEqual([indexUrl, `${indexUrl}Other`, pageUrl]);
+    expect(current.entries).toEqual(previous.entries);
+  });
+
   it('fails when the index lists no vulnerability pages', async () => {
     await expect(
       run(
