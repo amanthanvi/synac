@@ -468,14 +468,14 @@ describe('nist entries survive a bad crawl', () => {
     trust_zone: termHtml('trust zone'),
   };
 
-  const run = (
+  const run = async (
     previous: Parameters<typeof runNistGlossary>[0]['previous'],
     options: {
       listed?: string[];
       trustZone?: { status: number; body: string };
     } = {},
-  ) =>
-    runNistGlossary({
+  ) => {
+    const bundle = runNistGlossary({
       source,
       previous,
       maxItems: 10,
@@ -499,12 +499,19 @@ describe('nist entries survive a bad crawl', () => {
         });
       },
     });
+    // The crawler may wait before it tries a failing page again.
+    bundle.catch(() => undefined);
+    await vi.runAllTimersAsync();
+    return bundle;
+  };
 
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
