@@ -1,9 +1,9 @@
 import { bundleFileSchema, sourceFileSchema } from '@synac/content-tools';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { finalizeBundle } from './bundle.js';
 
-it('refuses to replace existing entries with an empty bundle', () => {
+it('names each removed entry and refuses to remove more than a tenth', () => {
   const source = sourceFileSchema.parse({
     slug: 'niccs-glossary',
     name: 'NICCS',
@@ -33,21 +33,19 @@ it('refuses to replace existing entries with an empty bundle', () => {
         fetchedAt: '2026-07-01T00:00:00Z',
       },
     ],
-    entries: [
-      {
-        entryType: 'TERM',
-        slug: 'alpha',
-        title: 'Alpha',
-        updatedAt: '2026-07-01',
-        senses: [
-          {
-            key: 'alpha',
-            definitionMd: 'Alpha.',
-            citation: { documentKey: 'csv' },
-          },
-        ],
-      },
-    ],
+    entries: Array.from({ length: 200 }, (_, i) => ({
+      entryType: 'TERM',
+      slug: `term-${i + 100}`,
+      title: `Term ${i + 100}`,
+      updatedAt: '2026-07-01',
+      senses: [
+        {
+          key: `term-${i + 100}`,
+          definitionMd: 'A term.',
+          citation: { documentKey: 'csv' },
+        },
+      ],
+    })),
   });
   const finalize = (entries: Parameters<typeof finalizeBundle>[0]['entries']) =>
     finalizeBundle({
@@ -59,9 +57,19 @@ it('refuses to replace existing entries with an empty bundle', () => {
       now: new Date('2026-07-02T00:00:00Z'),
     });
 
-  expect(() => finalize([])).toThrow(/refusing to replace 1 entries/);
-  const [{ updatedAt: _updatedAt, ...entry }] = previous.entries as [
-    (typeof previous.entries)[number],
-  ];
-  expect(finalize([entry])).toBe(previous);
+  const drafts = previous.entries.map(
+    ({ updatedAt: _updatedAt, ...entry }) => entry,
+  );
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+  expect(finalize(drafts)).toBe(previous);
+  expect(warn).not.toHaveBeenCalled();
+  expect(finalize(drafts.slice(1)).entries).toHaveLength(199);
+  expect(warn).toHaveBeenCalledWith('[niccs-glossary] removed TERM:term-100');
+  expect(finalize(drafts.slice(20)).entries).toHaveLength(180);
+  expect(() => finalize(drafts.slice(21))).toThrow(
+    /refusing to remove 21 of 200 entries/,
+  );
+  expect(() => finalize([])).toThrow(/refusing to remove 200 of 200/);
+  warn.mockRestore();
 });

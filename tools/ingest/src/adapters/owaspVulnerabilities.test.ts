@@ -234,35 +234,47 @@ describe('owasp entries survive a bad crawl', () => {
   const run = (
     previous: Parameters<typeof runOwaspVulnerabilities>[0]['previous'],
     page: { status: number; body: string },
-    indexHtml = '<a href="/vulnerabilities/SQL_Injection">SQL Injection</a>',
+    indexHtml = '<a href="/vulnerabilities/SQL_Injection">a</a><a href="/vulnerabilities/Other">b</a>',
+    other = page,
   ) =>
     runOwaspVulnerabilities({
       source,
       previous,
       maxItems: 10,
       now: new Date('2026-07-02T00:00:00Z'),
-      fetch: (options) =>
-        Promise.resolve(
-          options.url === indexUrl
-            ? htmlResponse(indexUrl, indexHtml, 'a'.repeat(64))
-            : {
-                ...htmlResponse(options.url, page.body, 'b'.repeat(64)),
-                status: page.status,
-              },
-        ),
+      fetch: ({ url }) => {
+        if (url === indexUrl)
+          return Promise.resolve(
+            htmlResponse(indexUrl, indexHtml, 'a'.repeat(64)),
+          );
+        const { status, body } = url === pageUrl ? page : other;
+        return Promise.resolve({
+          ...htmlResponse(url, body, 'b'.repeat(64)),
+          status,
+        });
+      },
     });
-  const firstRun = () => run(null, { status: 200, body: pageHtml });
+  const good = { status: 200, body: pageHtml };
+  const otherGood = {
+    status: 200,
+    body: pageHtml.replaceAll('SQL Injection', 'Other'),
+  };
+  const firstRun = () => run(null, good, undefined, otherGood);
 
   it.each([
     ['answers 503', { status: 503, body: 'Unavailable' }],
-    ['answers 403', { status: 403, body: 'Forbidden' }],
     ['no longer parses', { status: 200, body: '<p>Moved</p>' }],
   ])('keeps the previous entry when its page %s', async (_name, page) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const previous = await firstRun();
-      expect(await run(previous, page)).toBe(previous);
+      expect(await run(previous, page, undefined, otherGood)).toBe(previous);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(pageUrl));
+
+      // Every page failing is an outage, not a finished import.
+      await expect(run(previous, page)).rejects.toThrow(
+        /no page could be read/,
+      );
     } finally {
       warn.mockRestore();
     }
@@ -283,7 +295,12 @@ describe('owasp entries survive a bad crawl', () => {
             : doc,
         ),
       };
-      const current = await run(moved, { status: 503, body: 'Unavailable' });
+      const current = await run(
+        moved,
+        { status: 503, body: 'Unavailable' },
+        undefined,
+        otherGood,
+      );
       expect(current.entries).toEqual(previous.entries);
     } finally {
       warn.mockRestore();

@@ -64,11 +64,15 @@ export function unlistedPreviousUrls(
  * document for it and the entries whose senses cite it. `documentKey` finds the
  * document after its address changed. Entries drop `updatedAt` so
  * `finalizeBundle` re-derives it, which keeps an unchanged entry's date stable.
+ *
+ * A document from another adapter version loses its validators. Otherwise the
+ * next run would get a 304 and never reparse the page with the new version.
  */
 export function reusePreviousDocument(
   previous: BundleFile | null,
   url: string,
-  documentKey?: string,
+  documentKey: string,
+  adapterVersion: string,
 ):
   | { document: BundleDocument; entries: Array<Omit<BundleEntry, 'updatedAt'>> }
   | undefined {
@@ -84,5 +88,7 @@ export function reusePreviousDocument(
         ? [draft]
         : [],
   );
-  return { document, entries };
+  if (previous.adapterVersion === adapterVersion) return { document, entries };
+  const { etag: _etag, lastModified: _lastModified, ...reparsed } = document;
+  return { document: reparsed, entries };
 }

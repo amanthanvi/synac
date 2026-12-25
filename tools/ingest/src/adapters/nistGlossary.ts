@@ -91,7 +91,7 @@ function collectVariants(html: string): RawVariant[] {
  */
 function isAbbreviationRelation(variantText: string, title: string): boolean {
   // "Certificate Authority (CA)" names its own short form.
-  if (normalizeTitle(title).endsWith(`(${normalizeTitle(variantText)})`))
+  if (normalizeTitle(title).endsWith(` (${normalizeTitle(variantText)})`))
     return true;
   if (isInitialism(title) && variantText.includes(' ')) return true;
   return isInitialismOf(variantText, title);
@@ -281,6 +281,8 @@ export async function runNistGlossary(
   const entries: DraftEntry[] = [];
   const seeAlsoBySlug = new Map<string, string[]>();
   const seenEntryKeys = new Set<string>();
+  let readPages = 0;
+  let keptPages = 0;
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
   const listedTerms = termUrls.slice(0, ctx.maxItems);
   const listedKeys = new Set([
@@ -355,21 +357,33 @@ export async function runNistGlossary(
       // Unchanged (304), failing, or unreadable: carry the previous run's
       // document and the entries citing it forward. Their see-also targets
       // rejoin the pass below, which drops any target this run did not ingest.
-      const reused = reusePreviousDocument(ctx.previous, termUrl, documentKey);
-      if (reused && res.status !== 304) {
+      const reused = reusePreviousDocument(
+        ctx.previous,
+        termUrl,
+        documentKey,
+        ADAPTER_VERSION,
+      );
+      const kept = (reused?.entries ?? []).filter(
+        (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
+      );
+      if (res.status === 304) readPages += 1;
+      else if (kept.length > 0 || res.status !== 200) {
+        if (kept.length > 0) keptPages += 1;
         console.warn(
-          `[nist-glossary] kept the previous copy of ${termUrl}: ${
+          `[nist-glossary] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${termUrl}: ${
             res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
           }`,
         );
       }
-      if (reused && !seenDocumentKeys.has(reused.document.key)) {
+      if (
+        reused &&
+        kept.length > 0 &&
+        !seenDocumentKeys.has(reused.document.key)
+      ) {
         seenDocumentKeys.add(reused.document.key);
         documents.push(reused.document);
-        for (const entry of reused.entries) {
-          const reusedKey = `${entry.entryType}:${entry.slug}`;
-          if (seenEntryKeys.has(reusedKey)) continue;
-          seenEntryKeys.add(reusedKey);
+        for (const entry of kept) {
+          seenEntryKeys.add(`${entry.entryType}:${entry.slug}`);
           seeAlsoBySlug.set(
             entry.slug,
             entry.relationships.map((relationship) => relationship.toSlug),
@@ -380,6 +394,7 @@ export async function runNistGlossary(
       continue;
     }
 
+    readPages += 1;
     const slug = slugify(parsed.title);
     if (!slug) continue;
     const entryKey = `${parsed.entryType}:${slug}`;
@@ -424,6 +439,11 @@ export async function runNistGlossary(
     });
     seeAlsoBySlug.set(slug, parsed.seeAlso);
   }
+
+  if (keptPages > 0 && readPages === 0)
+    throw new Error(
+      `no page could be read; ${keptPages} failed or did not parse`,
+    );
 
   // The content compiler rejects relationships to unknown entries, so a target
   // that this run did not ingest is dropped rather than guessed.

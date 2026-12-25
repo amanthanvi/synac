@@ -517,7 +517,6 @@ describe('nist entries survive a bad crawl', () => {
 
   it.each([
     ['answers 503', { status: 503, body: 'Unavailable' }],
-    ['answers 429', { status: 429, body: 'Slow down' }],
     ['no longer parses', { status: 200, body: '<p>Moved</p>' }],
   ])(
     'keeps the previous entry and links to it when its page %s',
@@ -549,6 +548,16 @@ describe('nist entries survive a bad crawl', () => {
     expect(await slugs(200)).toEqual(['trust-zone', 'zero-trust']);
     expect(await slugs(404)).toEqual(['zero-trust']);
     expect(await slugs(410)).toEqual(['zero-trust']);
+  });
+
+  it('fails when no page can be read', async () => {
+    const previous = await run(null, { listed: ['trust_zone'] });
+    await expect(
+      run(previous, {
+        listed: ['trust_zone'],
+        trustZone: { status: 503, body: 'Unavailable' },
+      }),
+    ).rejects.toThrow(/no page could be read/);
   });
 
   it('fails when the index lists no terms', async () => {

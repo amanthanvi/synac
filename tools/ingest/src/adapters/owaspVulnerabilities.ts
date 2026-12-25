@@ -137,7 +137,7 @@ export async function runOwaspVulnerabilities(
   // only the current host may be fetched, so keep the page name and rebase it.
   for (const url of unlistedPreviousUrls(ctx.previous, listedKeys)) {
     const page = new URL(url).pathname.split('/').filter(Boolean).pop();
-    if (page) pageUrls.push(new URL(page, indexUrl).toString());
+    if (page) pageUrls.push(new URL(`./${page}`, indexUrl).toString());
   }
 
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -154,6 +154,8 @@ export async function runOwaspVulnerabilities(
   ];
   const entries: DraftEntry[] = [];
   const seenEntryKeys = new Set<string>();
+  let readPages = 0;
+  let keptPages = 0;
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
 
   for (const pageUrl of pageUrls) {
@@ -170,27 +172,40 @@ export async function runOwaspVulnerabilities(
     if (!parsed) {
       // Unchanged (304), failing, or unreadable: carry the previous run's
       // document and the entries citing it forward.
-      const reused = reusePreviousDocument(ctx.previous, pageUrl, documentKey);
-      if (reused && res.status !== 304) {
+      const reused = reusePreviousDocument(
+        ctx.previous,
+        pageUrl,
+        documentKey,
+        ADAPTER_VERSION,
+      );
+      const kept = (reused?.entries ?? []).filter(
+        (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
+      );
+      if (res.status === 304) readPages += 1;
+      else if (kept.length > 0 || res.status !== 200) {
+        if (kept.length > 0) keptPages += 1;
         console.warn(
-          `[owasp-vulnerabilities] kept the previous copy of ${pageUrl}: ${
+          `[owasp-vulnerabilities] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${pageUrl}: ${
             res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
           }`,
         );
       }
-      if (reused && !seenDocumentKeys.has(reused.document.key)) {
+      if (
+        reused &&
+        kept.length > 0 &&
+        !seenDocumentKeys.has(reused.document.key)
+      ) {
         seenDocumentKeys.add(reused.document.key);
         documents.push(reused.document);
-        for (const entry of reused.entries) {
-          const reusedKey = `${entry.entryType}:${entry.slug}`;
-          if (seenEntryKeys.has(reusedKey)) continue;
-          seenEntryKeys.add(reusedKey);
+        for (const entry of kept) {
+          seenEntryKeys.add(`${entry.entryType}:${entry.slug}`);
           entries.push(entry);
         }
       }
       continue;
     }
 
+    readPages += 1;
     const slug = slugify(parsed.title);
     if (!slug) continue;
     const entryKey = `TERM:${slug}`;
@@ -233,6 +248,11 @@ export async function runOwaspVulnerabilities(
       relationships: [],
     });
   }
+
+  if (keptPages > 0 && readPages === 0)
+    throw new Error(
+      `no page could be read; ${keptPages} failed or did not parse`,
+    );
 
   return finalizeBundle({
     source: ctx.source,
