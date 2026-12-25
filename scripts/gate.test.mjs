@@ -53,10 +53,11 @@ test('a step that waits for an unknown step is an error', async () => {
 });
 
 test('CI runs every gate step', () => {
+  // Without its comments, so that a commented-out step counts as missing.
   const ci = readFileSync(
     new URL('../.github/workflows/ci.yml', import.meta.url),
     'utf8',
-  );
+  ).replace(/(^|\s)#.*$/gm, '');
   for (const { name } of STEPS) {
     // CI may lint with `lint:strict`, which also fails on warnings.
     const step = new RegExp(`pnpm ${name}(:strict)?(\\s|$)`, 'm');
