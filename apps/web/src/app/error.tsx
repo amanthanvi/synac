@@ -15,7 +15,11 @@ export default function ErrorPage({ error, retry }: ErrorInfo) {
   const [isOffline, setIsOffline] = useState(false);
   const hasRetried = useRef(false);
   const digest =
-    error instanceof Error && 'digest' in error ? String(error.digest) : null;
+    error instanceof Error &&
+    'digest' in error &&
+    typeof error.digest === 'string'
+      ? error.digest
+      : null;
 
   // A failed retry remounts this page, which drops focus. This cleanup runs
   // once the new page is in the document, so Try again can take focus back.

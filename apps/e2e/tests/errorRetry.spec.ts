@@ -11,10 +11,11 @@ const WEB_DIR = path.resolve(__dirname, '../../web');
 /** One worker, so the file starts one server. */
 test.describe.configure({ mode: 'default' });
 
-let server: ChildProcess;
+let server: ChildProcess | undefined;
 let origin: string;
 
 async function setBackend(state: 'up' | 'down') {
+  if (!server) throw new Error('the test server is not running');
   server.send(state);
   await once(server, 'message');
 }
@@ -58,7 +59,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (server.exitCode !== null) return;
+  if (!server || server.exitCode !== null) return;
   server.kill();
   await once(server, 'exit');
 });
