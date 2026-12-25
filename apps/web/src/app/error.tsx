@@ -1,7 +1,7 @@
 'use client';
 
 import type { ErrorInfo } from 'next/error';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 
 import { PageHeader } from '@/components/PageHeader';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -13,6 +13,7 @@ const RETRY_BUTTON_ID = 'error-retry';
 export default function ErrorPage({ error, retry }: ErrorInfo) {
   const [isRetrying, startRetry] = useTransition();
   const [isOffline, setIsOffline] = useState(false);
+  const hasRetried = useRef(false);
   const digest =
     error instanceof Error && 'digest' in error ? String(error.digest) : null;
 
@@ -20,7 +21,7 @@ export default function ErrorPage({ error, retry }: ErrorInfo) {
   // once the new page is in the document, so Try again can take focus back.
   useEffect(
     () => () => {
-      if (document.activeElement === document.body) {
+      if (hasRetried.current && document.activeElement === document.body) {
         document.getElementById(RETRY_BUTTON_ID)?.focus();
       }
     },
@@ -34,7 +35,9 @@ export default function ErrorPage({ error, retry }: ErrorInfo) {
     const offline = !navigator.onLine;
     setIsOffline(offline);
     // reset() would re-render the failed response without fetching the page.
-    if (!offline) startRetry(retry);
+    if (offline) return;
+    hasRetried.current = true;
+    startRetry(retry);
   }
 
   return (
