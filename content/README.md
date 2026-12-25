@@ -54,26 +54,8 @@ SHA-256, so a page can state exactly how each definition relates to its source.
 
 ## Meanings and attestations
 
-Compile folds source definitions that use nearly the same words into one sense
-with one attestation per source; the most trusted source supplies the rendered
-wording. Definitions that are similar but not the same stay separate, and
-compile warns that they need labels so readers can tell them apart. Override
-fields for that curation:
-
-| Field                  | Shape                        | Effect                                                             |
-| ---------------------- | ---------------------------- | ------------------------------------------------------------------ |
-| `labelSenses`          | `{ "<senseKey>": "Label" }`  | Names a sense heading and clears its needs-label warning            |
-| `disambiguationNotes`  | `{ "<senseKey>": "Note." }`  | Short note rendered under the sense heading                        |
-| `groupSenses`          | `[["<primary>", "<other>"]]` | Merges the listed senses regardless of similarity; first is primary |
-| `splitSenses`          | `["<senseKey>"]`             | Keeps a sense out of automatic grouping                            |
-
-Sense keys are namespaced (`"<sourceSlug>:<senseKey>"`, or `"editorial:<index>"`
-for editorial senses) and must match a live sense, otherwise the compile fails.
-Editorial senses cannot be merged into a source sense.
-
-## Bootstrap status
-
-`generated/rfc4949.json` holds the full RFC 4949 glossary from a live adapter
-run. The other registered sources (NIST, NICCS, OWASP, MITRE ATT&CK) get
-their bundles the first time the ingest workflow runs for them
-(`Actions → Ingest → Run workflow`), or locally via `pnpm ingest -- --all`.
+`docs/content/senses.md` explains how compile groups source definitions into
+meanings, and how to curate the result with `labelSenses`,
+`disambiguationNotes`, `groupSenses`, and `splitSenses`. Editorial senses use
+the key `editorial:<index>`. A key in any of these fields that matches no live
+sense fails the compile. An editorial sense cannot be merged with another sense.

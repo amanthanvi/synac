@@ -81,10 +81,9 @@ which tells a reader nothing about which meaning they want.
 
 Three of the senses (`1a`, `1b`, and `1c` in RFC 4949 numbering) all describe
 the security-policy domain, but their wording differs enough that grouping left
-them apart. Two others are short and generic enough that they merged when they
-should not have.
+them apart.
 
-`content/overrides/term/domain.json`:
+An example `content/overrides/term/domain.json`, which is not in the repository:
 
 ```json
 {
@@ -106,19 +105,13 @@ should not have.
       "rfc4949:1b-o-security-policy",
       "rfc4949:1c-o-security-policy"
     ]
-  ],
-  "splitSenses": ["rfc4949:3-o", "rfc4949:6-o-osi"]
+  ]
 }
 ```
 
 The `groupSenses` entry collapses the three security-policy senses into one
 meaning keyed by `rfc4949:1a-i-general-security`. The other two senses become
 attestations under it.
-
-The `splitSenses` entry keeps the CORBA scope and the OSI administrative
-partition out of automatic grouping. Both definitions are one terse sentence
-about a bounded scope, which is enough shared vocabulary to cross the merge
-threshold, but they are different concepts.
 
 The two disambiguation notes cover the pair readers confuse most often: the DNS
 name and the security boundary.
@@ -130,5 +123,5 @@ labels, with the similarity score and the override path to edit, then a count
 of the entries still needing sense labels. An entry you have finished labeling
 drops off that list.
 
-Then load `/term/domain` locally. The labels render next to the meanings, and
+Then load the entry page locally. The labels render next to the meanings, and
 the disambiguation notes render under them.
