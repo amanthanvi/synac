@@ -380,7 +380,7 @@ const schemas: Record<string, OpenApiSchema> = {
     displayTitle: str(),
     primarySlug: str(),
     summaryText: nullableStr(),
-    snippet: nullableStr('Match context. << >> marks the matched run.'),
+    snippet: nullableStr('Match context. << >> marks the match, if shown.'),
     senseCount: num(),
     senseSummary: nullableStr(),
     url: str('Site-relative path of the entry page.'),
@@ -395,7 +395,7 @@ const schemas: Record<string, OpenApiSchema> = {
     expandedForm: nullableStr(),
     labelFallback: str(),
     sourceNames: arrayOf(str()),
-    snippet: nullableStr('Match context. << >> marks the matched run.'),
+    snippet: nullableStr('Match context. << >> marks the match, if shown.'),
     url: str('Site-relative path with the sense anchor.'),
   }),
   SearchPage: object({
@@ -407,7 +407,7 @@ const schemas: Record<string, OpenApiSchema> = {
     meta: object({
       page: num(),
       pageSize: num(),
-      total: num(),
+      total: num('Matches inside a bounded scan, not a corpus count.'),
       hasMore: bool(),
       scope: { type: 'string', enum: ['entries', 'senses'] },
     }),
