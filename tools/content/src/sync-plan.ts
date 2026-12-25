@@ -6,9 +6,10 @@ export const SOURCE_SYNC_CHUNK = 100;
 export const TAG_SYNC_CHUNK = 100;
 export const ENTRY_SYNC_CHUNK = 25;
 /**
- * Entry batches are bounded by serialized size as well as row count: the sync
- * tool hands each batch to `npx convex run` as a single exec argument, and
- * Linux caps one argument at 128 KiB. Anything above that fails with E2BIG.
+ * Entry batches are bounded by serialized size as well as row count: when the
+ * sync tool has to call Convex through the CLI, it passes each batch as a single
+ * exec argument, and Linux caps one argument at 128 KiB. Anything above that
+ * fails with E2BIG.
  */
 export const ENTRY_SYNC_MAX_BYTES = 96_000;
 export const RELATIONSHIP_SYNC_CHUNK = 200;

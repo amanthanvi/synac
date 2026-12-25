@@ -6,11 +6,16 @@
  *   - locally: uses the deployment configured by `npx convex dev` (.env.local)
  *   - in CI:   set CONVEX_DEPLOY_KEY and pass --prod
  */
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { compileContent } from './compile.js';
+import {
+  callWithRetries,
+  connect,
+  type FunctionKind,
+} from './convex-client.js';
 import { loadContentDir } from './load.js';
 import type { CompiledDataset } from './model.js';
 import {
@@ -24,49 +29,15 @@ import {
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 const prod = process.argv.includes('--prod');
 
-function runConvex(
+const CONVERGENCE_TIMEOUT_MS = 300_000;
+
+async function callConvex<T>(
+  kind: FunctionKind,
   fn: string,
   args: unknown,
-  options: { reconcile?: () => boolean } = {},
-): string {
-  const cliArgs = [
-    'convex',
-    'run',
-    fn,
-    JSON.stringify(args),
-    ...(prod ? ['--prod'] : []),
-  ];
-  let lastError = '';
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const result = spawnSync('npx', cliArgs, {
-      cwd: repoRoot,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    if (result.status === 0) return result.stdout?.toString().trim() ?? '';
-    // A spawn failure (rather than a non-zero exit) leaves stderr empty, so
-    // fall back to stdout and the spawn error itself.
-    lastError =
-      result.stderr?.toString() ||
-      result.stdout?.toString() ||
-      String(result.error ?? 'no output');
-    if (options.reconcile) {
-      try {
-        if (options.reconcile()) return '';
-      } catch (error) {
-        lastError += `\nreconciliation failed: ${error instanceof Error ? error.message : String(error)}`;
-      }
-    }
-    if (attempt < 3)
-      Atomics.wait(
-        new Int32Array(new SharedArrayBuffer(4)),
-        0,
-        0,
-        attempt * 1_000,
-      );
-  }
-  throw new Error(
-    `npx convex run ${fn} failed after 3 attempts:\n${lastError}`,
-  );
+  options: { reconcile?: () => Promise<boolean> } = {},
+): Promise<T> {
+  return (await callWithRetries(transport, kind, fn, args, options)) as T;
 }
 
 const SYNC_FUNCTIONS: Record<SyncBatchKind, string> = {
@@ -78,12 +49,12 @@ const SYNC_FUNCTIONS: Record<SyncBatchKind, string> = {
   tagRedirects: 'sync:upsertTagRedirects',
 };
 
-function pushDataset(dataset: CompiledDataset): void {
+async function pushDataset(dataset: CompiledDataset): Promise<void> {
   const plan = createSyncPlan(dataset);
-  const begin = convexJson<{
+  const begin = await callConvex<{
     alreadyCurrent: boolean;
     nextBatchOrdinal: number;
-  }>('sync:begin', {
+  }>('mutation', 'sync:begin', {
     syncVersion: plan.syncVersion,
     manifestHash: plan.manifestHash,
     batchHashes: plan.batchHashes,
@@ -110,7 +81,7 @@ function pushDataset(dataset: CompiledDataset): void {
   ) {
     const batch = plan.batches[ordinal];
     if (!batch) throw new Error(`sync plan batch ${ordinal} is missing`);
-    runConvex(SYNC_FUNCTIONS[batch.kind], {
+    await callConvex('mutation', SYNC_FUNCTIONS[batch.kind], {
       syncVersion: plan.syncVersion,
       manifestHash: plan.manifestHash,
       ordinal,
@@ -124,60 +95,52 @@ function pushDataset(dataset: CompiledDataset): void {
       );
     }
   }
-  runConvex(
+  await callConvex(
+    'mutation',
     'sync:commit',
     {
       syncVersion: plan.syncVersion,
       manifestHash: plan.manifestHash,
     },
     {
-      reconcile: () =>
+      reconcile: async () =>
         isSyncCommitApplied(
-          convexJson<{ contentVersion?: string }>('sync:status', {}),
+          await callConvex<{ contentVersion?: string }>(
+            'query',
+            'sync:status',
+            {},
+          ),
           plan.syncVersion,
         ),
     },
   );
 }
 
-function waitForConvergence(expectedVersion: string): string {
-  const attempts = 120;
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const raw = runConvex('sync:status', {});
-    const status = JSON.parse(raw) as {
+async function waitForConvergence(expectedVersion: string): Promise<string> {
+  const deadline = Date.now() + CONVERGENCE_TIMEOUT_MS;
+  for (;;) {
+    const status = await callConvex<{
       contentVersion?: string;
       prunePending?: boolean;
-    };
+    }>('query', 'sync:status', {});
     if (status.contentVersion !== expectedVersion) {
       throw new Error(
         `sync status version ${status.contentVersion ?? 'missing'} does not match ${expectedVersion}`,
       );
     }
-    if (isSyncConverged(status)) return raw;
-    if (attempt < attempts)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_000);
-  }
-  throw new Error(
-    'content sync did not finish stale-row pruning within 120 seconds',
-  );
-}
-
-function convexJson<T>(fn: string, args: unknown): T {
-  const raw = runConvex(fn, args);
-  try {
-    return JSON.parse(raw) as T;
-  } catch (error) {
-    throw new Error(`${fn}: Convex CLI returned non-JSON output`, {
-      cause: error,
-    });
+    if (isSyncConverged(status)) return JSON.stringify(status, null, 2);
+    if (Date.now() >= deadline)
+      throw new Error(
+        `content sync did not finish stale-row pruning within ${CONVERGENCE_TIMEOUT_MS / 1_000} seconds`,
+      );
+    await sleep(1_000);
   }
 }
 
-function verifyTagConvergence(dataset: CompiledDataset): void {
-  const actualTags = convexJson<Array<{ slug: string; entryCount: number }>>(
-    'tags:directory',
-    {},
-  );
+async function verifyTagConvergence(dataset: CompiledDataset): Promise<void> {
+  const actualTags = await callConvex<
+    Array<{ slug: string; entryCount: number }>
+  >('query', 'tags:directory', {});
   const expectedBySlug = new Map(
     dataset.tags.map((tag) => [tag.slug, tag.entryCount]),
   );
@@ -195,10 +158,10 @@ function verifyTagConvergence(dataset: CompiledDataset): void {
     }
     const entryKeys = new Set<string>();
     for (let page = 1; page <= 100; page += 1) {
-      const result = convexJson<{
+      const result = await callConvex<{
         entries: Array<{ key: string }>;
         hasMore: boolean;
-      }>('tags:entriesForTag', {
+      }>('query', 'tags:entriesForTag', {
         tagSlug: tag.slug,
         entryType: null,
         page,
@@ -242,9 +205,10 @@ console.log(
   `syncing ${result.dataset.entries.length} entries (version ${result.dataset.contentVersion.slice(0, 12)}) ` +
     `to ${prod ? 'production' : 'the local dev deployment'}`,
 );
-pushDataset(result.dataset);
+const transport = await connect({ repoRoot, prod });
+await pushDataset(result.dataset);
 console.log(
-  `sync status: ${waitForConvergence(result.dataset.contentVersion)}`,
+  `sync status: ${await waitForConvergence(result.dataset.contentVersion)}`,
 );
-verifyTagConvergence(result.dataset);
+await verifyTagConvergence(result.dataset);
 console.log('tag convergence: verified');
