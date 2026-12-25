@@ -1,16 +1,42 @@
 'use client';
 
+import type { ErrorInfo } from 'next/error';
+import { useEffect, useState, useTransition } from 'react';
+
 import { PageHeader } from '@/components/PageHeader';
 import { Button, ButtonLink } from '@/components/ui/Button';
 
 import layoutStyles from './_styles/Layout.module.css';
 
-type ErrorPageProps = {
-  error: Error & { digest?: string };
-  reset: () => void;
-};
+const RETRY_BUTTON_ID = 'error-retry';
 
-export default function ErrorPage({ error, reset }: ErrorPageProps) {
+export default function ErrorPage({ error, retry }: ErrorInfo) {
+  const [isRetrying, startRetry] = useTransition();
+  const [isOffline, setIsOffline] = useState(false);
+  const digest =
+    error instanceof Error && 'digest' in error ? String(error.digest) : null;
+
+  // A failed retry remounts this page, which drops focus. This cleanup runs
+  // once the new page is in the document, so Try again can take focus back.
+  useEffect(
+    () => () => {
+      if (document.activeElement === document.body) {
+        document.getElementById(RETRY_BUTTON_ID)?.focus();
+      }
+    },
+    [],
+  );
+
+  function tryAgain() {
+    if (isRetrying) return;
+    // Offline, retry() falls back to a full page load, and the browser's own
+    // error page would replace this one.
+    const offline = !navigator.onLine;
+    setIsOffline(offline);
+    // reset() would re-render the failed response without fetching the page.
+    if (!offline) startRetry(retry);
+  }
+
   return (
     <div className={layoutStyles.pageNarrow}>
       <PageHeader
@@ -20,10 +46,9 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
 
       <div className={layoutStyles.stack}>
         <p className={`${layoutStyles.muted} ${layoutStyles.small}`}>
-          {error.digest ? (
+          {digest ? (
             <>
-              Error ID:{' '}
-              <span className={layoutStyles.mono}>{error.digest}</span>
+              Error ID: <span className={layoutStyles.mono}>{digest}</span>
             </>
           ) : (
             <>Error ID unavailable.</>
@@ -31,7 +56,14 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
         </p>
 
         <div className={layoutStyles.row}>
-          <Button type="button" variant="primary" onClick={() => reset()}>
+          {/* aria-disabled, because disabled would drop keyboard focus. */}
+          <Button
+            id={RETRY_BUTTON_ID}
+            type="button"
+            variant="primary"
+            aria-disabled={isRetrying}
+            onClick={tryAgain}
+          >
             Try again
           </Button>
           <ButtonLink href="/" size="sm">
@@ -40,6 +72,16 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
           <ButtonLink href="/search" size="sm">
             Search
           </ButtonLink>
+          <span
+            role="status"
+            className={`${layoutStyles.muted} ${layoutStyles.small}`}
+          >
+            {isRetrying
+              ? 'Loading the page…'
+              : isOffline
+                ? 'You are offline. Reconnect, then try again.'
+                : ''}
+          </span>
         </div>
       </div>
     </div>

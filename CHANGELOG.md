@@ -6,6 +6,9 @@ The website also has an in-app changelog at `/changelog`. That view is curated f
 
 ## Unreleased
 
+- "Try again" on the error page fetches the page again, so a page that failed
+  during a short backend outage recovers without a browser reload. It shows
+  when a retry is running and when the browser is offline.
 - Pages no longer prefetch the links they show, so a page view sends far fewer
   requests.
 - `robots.txt` disallows Meta's AI crawlers and three SEO and brand-monitoring
