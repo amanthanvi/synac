@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
@@ -9,6 +8,7 @@ import { getSiteUrl } from '@/lib/sitemap';
 import { EntryRow, EntryRowList } from '@/components/EntryRow';
 import { PageHeader } from '@/components/PageHeader';
 import { Pagination } from '@/components/Pagination';
+import { Link } from '@/components/ui/Link';
 import {
   nextTagPagePath,
   parseTagEntryType,

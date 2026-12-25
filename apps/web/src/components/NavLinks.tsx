@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { Link } from '@/components/ui/Link';
 import { isCurrentNavPath } from '@/lib/nav';
 import styles from './SiteHeader.module.css';
 

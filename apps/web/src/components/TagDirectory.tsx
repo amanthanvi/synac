@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
+import { Link } from '@/components/ui/Link';
 import styles from './TagDirectory.module.css';
 import tagStyles from '@/app/_styles/Tags.module.css';
 

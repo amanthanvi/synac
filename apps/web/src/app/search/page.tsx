@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { senseHeadingText } from '@/lib/publicEntryPage';
 import { headers } from 'next/headers';
-import Link from 'next/link';
 
 import { readEntrySearch, readSenseSearch, type EntryType } from '@/lib/convex';
 import { renderHeadline } from '@/lib/highlight';
@@ -20,6 +19,7 @@ import { EntryRow, EntryRowList } from '@/components/EntryRow';
 import { PageHeader } from '@/components/PageHeader';
 import { Pagination } from '@/components/Pagination';
 import { SearchForm } from '@/components/SearchForm';
+import { Link } from '@/components/ui/Link';
 
 import pageStyles from './page.module.css';
 

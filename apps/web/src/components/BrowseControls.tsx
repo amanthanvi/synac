@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { Link } from '@/components/ui/Link';
 import type { BrowseSort } from '@/lib/convex';
 import { buildBrowseHref, type BrowseBasePath } from '@/lib/publicBrowse';
 import styles from './BrowseControls.module.css';

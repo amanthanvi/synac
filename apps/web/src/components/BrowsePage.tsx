@@ -1,5 +1,3 @@
-import Link from 'next/link';
-
 import { readBrowsePage, type EntryType } from '@/lib/convex';
 import { formatDate } from '@/lib/dates';
 import { entryPath } from '@/lib/publicEntryPage';
@@ -16,6 +14,7 @@ import { BrowseControls } from '@/components/BrowseControls';
 import { EntryRow, EntryRowList } from '@/components/EntryRow';
 import { PageHeader } from '@/components/PageHeader';
 import { Pagination } from '@/components/Pagination';
+import { Link } from '@/components/ui/Link';
 
 import styles from '@/app/_styles/Browse.module.css';
 import layoutStyles from '@/app/_styles/Layout.module.css';

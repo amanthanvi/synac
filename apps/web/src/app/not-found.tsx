@@ -1,6 +1,5 @@
-import Link from 'next/link';
-
 import { PageHeader } from '@/components/PageHeader';
+import { Link } from '@/components/ui/Link';
 
 import layoutStyles from './_styles/Layout.module.css';
 

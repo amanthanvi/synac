@@ -28,7 +28,20 @@ const eslintConfig = defineConfig([
           ignoreRestSiblings: true,
         },
       ],
+      'no-restricted-imports': [
+        'error',
+        {
+          name: 'next/link',
+          importNames: ['default'],
+          message:
+            'Use Link from @/components/ui/Link, which turns prefetching off.',
+        },
+      ],
     },
+  },
+  {
+    files: ['src/components/ui/Link.tsx'],
+    rules: { 'no-restricted-imports': 'off' },
   },
 ]);
 

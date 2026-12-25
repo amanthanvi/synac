@@ -16,8 +16,10 @@ contribute to. Most contributions should stay within the public web surface.
 
 Use the primitives under `apps/web/src/components/ui/` instead of writing
 one-off markup. Entry lists render through `EntryRow`. Type badges render
-through `TypeMarker`. If a primitive is close but not quite right, extend the
-primitive rather than forking it into a new component.
+through `TypeMarker`. Internal links use `Link` from `ui/Link`, which turns
+prefetching off (see `docs/runbooks/crawler-cost.md`). If a primitive is
+close but not quite right, extend the primitive rather than forking it into
+a new component.
 
 ## Data access
 
