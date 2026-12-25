@@ -54,20 +54,6 @@ effort is retained only for a measured quality or stability gain. Actual API
 token usage is required for dollar-cost results; agent-session wall time is only
 a pilot latency signal.
 
-## Operating cadence
-
-Served inference is offline and event-triggered, never request-time or a
-standing scheduled service. Run incrementally for new or materially changed
-Entries. Require a reviewed full rerun only for a taxonomy, rubric, prompt,
-schema, aggregation, calibration, or selected-model generation change.
-Explicit drift/audit decisions may trigger an additional one-off run. Persist
-content hashes and accepted assignments so unchanged Entries are not relabeled.
-
-For noninteractive corpus work, prefer the OpenAI Batch API once a configuration
-passes qualification. It supports these models, is designed for classification
-and evaluation workloads, costs 50% less than synchronous requests, and has a
-24-hour completion window.
-
 ## Rebuild
 
 ```powershell
