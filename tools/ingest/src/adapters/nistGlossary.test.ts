@@ -518,6 +518,7 @@ describe('nist entries survive a bad crawl', () => {
 
   it.each([
     ['answers 503', { status: 503, body: 'Unavailable' }],
+    ['answers 404 but is still listed', { status: 404, body: 'Not found' }],
     ['no longer parses', { status: 200, body: '<p>Moved</p>' }],
   ])(
     'keeps the previous entry and links to it when its page %s',

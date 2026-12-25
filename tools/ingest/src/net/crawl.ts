@@ -250,7 +250,10 @@ export function createCrawler(input: {
         }
 
         if (response && !isRefusal(response.status)) {
-          failuresByHost.delete(url.hostname);
+          // A late answer must not restart a host that was already given up on.
+          const failures = failuresByHost.get(url.hostname) ?? 0;
+          if (failures < MAX_FAILURES_IN_A_ROW)
+            failuresByHost.delete(url.hostname);
           return response;
         }
         console.warn(`[crawl] failed ${options.url}: ${reason}`);

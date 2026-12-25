@@ -158,11 +158,12 @@ export async function runOwaspVulnerabilities(
 
   for (const pageUrl of pageUrls) {
     const res = await fetchPage(pageUrl, true);
-    if (isGone(res.status)) continue;
-
     const pageSlug = vulnerabilitySlugFromUrl(pageUrl);
     if (!pageSlug) continue;
     const documentKey = documentKeyFor(pageSlug);
+    // A page the index still lists is more likely down than gone.
+    if (isGone(res.status) && !listedKeys.has(documentKey)) continue;
+
     const parsed =
       res.status === 200
         ? parseOwaspVulnerabilityPage(res.body.toString('utf8'))
@@ -179,7 +180,7 @@ export async function runOwaspVulnerabilities(
       const kept = (reused?.entries ?? []).filter(
         (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
       );
-      if (res.status === 304) readPages += 1;
+      if (res.status === 304 && reused) readPages += 1;
       else if (kept.length > 0 || res.status !== 200) {
         console.warn(
           `[owasp-vulnerabilities] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${pageUrl}: ${
