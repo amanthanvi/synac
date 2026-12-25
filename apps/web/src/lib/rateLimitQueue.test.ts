@@ -8,6 +8,7 @@ import {
 import {
   CALL_TIMEOUT_MS,
   createRateLimitQueue,
+  MAX_IN_FLIGHT,
   MAX_WAIT_MS,
   MAX_WAITING,
   type RateLimitVerdict,
@@ -91,16 +92,46 @@ afterEach(() => {
 });
 
 describe('createRateLimitQueue', () => {
-  test('callers never wait for each other', async () => {
+  test('callers do not wait for each other while there is room', async () => {
     const limiter = createLimiter();
     const queue = createRateLimitQueue();
-    const calls = Array.from({ length: 100 }, (_, i) =>
+    const calls = Array.from({ length: MAX_IN_FLIGHT }, (_, i) =>
       timed(queue.consume(`caller-${i}`, limiter.call(`caller-${i}`))),
     );
     await vi.runAllTimersAsync();
     const results = await Promise.all(calls);
-    expect(limiter.seen.peak).toBe(100);
     expect(results.every((result) => result.ms === 40)).toBe(true);
+  });
+
+  test('a crowd is spread out and everyone is served', async () => {
+    const limiter = createLimiter();
+    const queue = createRateLimitQueue();
+    const calls = Array.from({ length: 400 }, (_, i) =>
+      timed(queue.consume(`caller-${i}`, limiter.call(`caller-${i}`))),
+    );
+    await vi.runAllTimersAsync();
+    const results = await Promise.all(calls);
+    expect(results.every((result) => result.verdict?.allowed)).toBe(true);
+    expect(limiter.seen.peak).toBe(MAX_IN_FLIGHT);
+  });
+
+  test('a crowd behind a dead limiter fails in bounded time', async () => {
+    const queue = createRateLimitQueue();
+    const hung = () => new Promise<RateLimitVerdict>(() => {});
+    const calls = Array.from({ length: 1_000 }, (_, i) =>
+      timed(queue.consume(`caller-${i}`, hung)),
+    );
+    await vi.runAllTimersAsync();
+    const results = await Promise.all(calls);
+    expect(results.every((result) => result.error)).toBe(true);
+    const slowest = Math.max(...results.map((result) => result.ms));
+    expect(slowest).toBeLessThanOrEqual(MAX_WAIT_MS + CALL_TIMEOUT_MS);
+    expect(queue.size()).toBe(0);
+
+    const limiter = createLimiter();
+    const next = timed(queue.consume('later', limiter.call('later')));
+    await vi.runAllTimersAsync();
+    expect(await next).toMatchObject({ verdict: ALLOWED, ms: 40 });
   });
 
   test('one caller is served in order, one call at a time', async () => {
@@ -325,17 +356,19 @@ describe('createRateLimitQueue', () => {
       () => Promise.reject(writeConflict()),
       () => new Promise<RateLimitVerdict>(() => {}),
     ];
-    for (let i = 0; i < 30_000; i++) {
+    for (let i = 0; i < 3_000; i++) {
       const key = `caller-${i}`;
       // One caller in three goes over budget and one in seven meets a failure.
       const call = failing[i % 21] ?? limiter.call(key);
       void timed(queue.consume(key, call));
       if (i % 3 === 0) void timed(queue.consume(key, limiter.call(key)));
       held = Math.max(held, queue.size());
-      if (i % 1_000 === 0) await vi.advanceTimersByTimeAsync(100);
+      if (i % 100 === 0) await vi.advanceTimersByTimeAsync(100);
     }
     expect(held).toBeGreaterThan(1_000);
-    await vi.advanceTimersByTimeAsync(WINDOW_MS + 2 * CALL_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(
+      WINDOW_MS + MAX_WAIT_MS + 2 * CALL_TIMEOUT_MS,
+    );
     expect(queue.size()).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
   });

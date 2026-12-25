@@ -74,8 +74,12 @@ let localWindow = { endsAt: 0, used: new Map<string, number>() };
  */
 function consumeLocally(key: string): RateLimitVerdict {
   const now = Date.now();
-  if (now >= localWindow.endsAt)
-    localWindow = { endsAt: now + LOCAL_WINDOW_MS, used: new Map() };
+  if (now >= localWindow.endsAt) {
+    const counts = new Map<string, number>();
+    localWindow = { endsAt: now + LOCAL_WINDOW_MS, used: counts };
+    // Without this the counts would stay in memory until the next outage.
+    setTimeout(() => counts.clear(), LOCAL_WINDOW_MS).unref();
+  }
   const used = (localWindow.used.get(key) ?? 0) + 1;
   localWindow.used.set(key, used);
   return used <= LOCAL_LIMIT

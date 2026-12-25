@@ -36,6 +36,14 @@ export const MAX_WAIT_MS = 10_000;
 /** Well over a full budget, so only a flood meets it. */
 export const MAX_WAITING = 200;
 
+/**
+ * Calls one server instance has open at once, over all callers. Convex runs 16
+ * mutations at a time on its smaller plans and fails one that waits 5 seconds
+ * for its turn, so a crowd has to line up here instead. A caller holds at most
+ * one of these places, so a flood from one address cannot fill them.
+ */
+export const MAX_IN_FLIGHT = 64;
+
 /** Attempts per call when another server instance writes the same bucket. */
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 25;
@@ -98,6 +106,25 @@ function callWithTimeout(call: LimiterCall): Promise<RateLimitVerdict> {
   });
 }
 
+/** Hands out a fixed number of places, first come, first served. */
+function createPlaces(count: number) {
+  const waiting: Array<() => void> = [];
+  let free = count;
+  return {
+    /** `null` when a place was free, or else a promise for the next one. */
+    take(): Promise<void> | null {
+      if (free === 0) return new Promise((resolve) => waiting.push(resolve));
+      free--;
+      return null;
+    },
+    giveBack(): void {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    },
+  };
+}
+
 /**
  * Sends limiter calls one at a time per key and in parallel across keys. Calls
  * for one key write the same row, so sending them together makes some of them
@@ -109,6 +136,7 @@ function callWithTimeout(call: LimiterCall): Promise<RateLimitVerdict> {
 export function createRateLimitQueue() {
   const lines = new Map<string, Waiter[]>();
   const refusals = new Map<string, Refusal>();
+  const places = createPlaces(MAX_IN_FLIGHT);
 
   function remember(key: string, startedAt: number, seconds: number): void {
     const now = Date.now();
@@ -126,14 +154,19 @@ export function createRateLimitQueue() {
   async function serve(key: string, line: Waiter[]): Promise<void> {
     let failure: { error: unknown } | null = null;
     for (let next = line.shift(); next; next = line.shift()) {
-      const startedAt = Date.now();
-      if (startedAt - next.joinedAt > MAX_WAIT_MS) {
+      const calledAt = Date.now();
+      if (calledAt - next.joinedAt > MAX_WAIT_MS) {
         // Behind a failing limiter this is the limiter's fault, not the caller's.
         if (failure) next.reject(failure.error);
         else next.resolve(LINE_TOO_LONG);
         continue;
       }
+      const place = places.take();
+      if (place) await place;
+      const startedAt = Date.now();
       try {
+        // Too many other callers are waiting, which is not this caller's fault.
+        if (startedAt - calledAt > MAX_WAIT_MS) throw new LimiterTimeout();
         const verdict = await callWithTimeout(next.call);
         failure = null;
         next.resolve(verdict);
@@ -148,6 +181,8 @@ export function createRateLimitQueue() {
           // Asking again for each of them could take a full timeout every time.
           for (const waiter of line.splice(0)) waiter.reject(error);
         }
+      } finally {
+        places.giveBack();
       }
     }
     lines.delete(key);
