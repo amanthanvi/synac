@@ -2,6 +2,7 @@ import { convexTest } from 'convex-test';
 import type { FunctionReturnType } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from '../../convex/_generated/api';
+import { BROWSE_LIST_FORMAT } from '../../convex/lib/browseLists';
 import schema from '../../convex/schema';
 import { makeEntryRow, modules, seedDataset, stageDataset } from './helpers';
 
@@ -14,6 +15,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function runScheduled(t: TestConvex) {
@@ -129,6 +131,19 @@ async function lists(t: TestConvex) {
 async function dropLists(t: TestConvex) {
   for (const row of await lists(t))
     await t.run((ctx) => ctx.db.delete(row._id));
+  await dropBuiltMark(t);
+}
+
+/** A build does this first, and sets the mark again when it is complete. */
+async function dropBuiltMark(t: TestConvex) {
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query('browseLists').collect())
+      await ctx.db.delete(row._id);
+  });
+}
+
+async function listsReady(t: TestConvex) {
+  return (await t.query(internal.sync.status, {}))?.listsReady;
 }
 
 /** Every page that shows something different, for later comparison. */
@@ -247,6 +262,7 @@ describe('browse lists', () => {
     await runScheduled(t);
     const built = await everyPage(t);
     const rows = await lists(t);
+    await dropBuiltMark(t);
     await t.run(async (ctx) => {
       for (const row of rows.slice(60)) await ctx.db.delete(row._id);
     });
@@ -262,20 +278,32 @@ describe('browse lists', () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
     await runScheduled(t);
-    const listsReady = async () =>
-      (await t.query(internal.sync.status, {}))?.listsReady;
     expect(await servedFromList(t)).toBe(true);
-    expect(await listsReady()).toBe(true);
+    expect(await listsReady(t)).toBe(true);
 
-    for (const row of await lists(t))
-      await t.run((ctx) => ctx.db.patch(row._id, { format: 0 }));
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('browseChunks').collect())
+        await ctx.db.patch(row._id, { format: 0 });
+      for (const row of await ctx.db.query('browseLists').collect())
+        await ctx.db.patch(row._id, { format: 0 });
+    });
     expect(await servedFromList(t)).toBe(false);
-    expect(await listsReady()).toBe(false);
+    expect(await listsReady(t)).toBe(false);
+
+    // Started by hand partway, a build leaves old lists behind.
+    const error = vi.spyOn(console, 'error').mockReturnValue();
+    await t.mutation(internal.sync.buildBrowseLists, {
+      syncVersion: 'v1',
+      step: 30,
+    });
+    await runScheduled(t);
+    expect(error).toHaveBeenCalledOnce();
+    expect(await listsReady(t)).toBe(false);
 
     await stageDataset(t, 'v1', small);
     await runScheduled(t);
     expect(await servedFromList(t)).toBe(true);
-    expect(await listsReady()).toBe(true);
+    expect(await listsReady(t)).toBe(true);
   });
 
   test('two overlapping builds store each list once', async () => {
@@ -406,15 +434,53 @@ describe('browse lists', () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
     const summaryText = 'x'.repeat(500_000);
-    await insertEntries(t, 'Q', 26, { summaryText });
-    // The last letter of the build, which tells whether the lists are built.
-    await insertEntries(t, '9', 26, { summaryText, entryType: 'ACRONYM' });
+    // Over 4 MiB, over 3,000 entries, and two items over 900 KB in one row.
+    await insertEntries(t, 'Q', 9, { summaryText });
+    await insertEntries(t, 'W', 3_001);
+    await insertEntries(t, 'Y', 2, { summaryText });
+    const warn = vi.spyOn(console, 'warn').mockReturnValue();
     await runScheduled(t);
-    expect((await t.query(internal.sync.status, {}))?.listsReady).toBe(true);
-    expect((await browse(t, { letter: 'q' })).totalMatches).toBe(26);
-    expect(await servedFromList(t, 'q')).toBe(false);
+    expect(warn.mock.calls.map(([text]) => String(text).slice(0, 6))).toEqual([
+      'TERM q',
+      'TERM w',
+      'TERM y',
+    ]);
+    for (const letter of ['q', 'w', 'y'])
+      expect(await servedFromList(t, letter)).toBe(false);
+    expect((await browse(t, { letter: 'q' })).totalMatches).toBe(9);
+    expect((await browse(t, { letter: 'w' })).totalMatches).toBe(1_000);
+    expect((await browse(t, { letter: 'y' })).totalMatches).toBe(2);
     expect(await servedFromList(t, 'r')).toBe(true);
+    expect(await listsReady(t)).toBe(true);
     await stageDataset(t, 'v1', small);
     expect(await pendingBuilds(t)).toBe(0);
+  }, 30_000);
+
+  test('stored rows look as their format number says', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    await runScheduled(t);
+    const rows = (await lists(t)).filter(
+      (row) => row.entryType === 'TERM' && row.letter === 'r',
+    );
+    // If this fails because you changed what is stored or how it is sorted,
+    // raise BROWSE_LIST_FORMAT. Otherwise the site keeps serving the old lists.
+    expect(BROWSE_LIST_FORMAT).toBe(1);
+    expect(
+      rows.map((row) => [row.sort, row.items.map((item) => item.title)]),
+    ).toEqual([
+      ['title', ['R-Z', 'RA', 'Ré', 'RZ']],
+      ['updated', ['R-Z', 'Ré', 'RZ', 'RA']],
+    ]);
+    expect(rows[0]?.items[1]).toEqual({
+      key: 'TERM:ra',
+      entryType: 'TERM',
+      slug: 'ra',
+      title: 'RA',
+      summaryText: 'About RA.',
+      senseSummary: null,
+      updatedAt: 1,
+      tags: [{ slug: 'malware', name: 'Malware', assignedBy: 'AUTO' }],
+    });
   });
 });

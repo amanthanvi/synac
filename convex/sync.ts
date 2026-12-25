@@ -699,6 +699,7 @@ const PRUNE_TABLES = [
   'slugLists',
   'slugChunks',
   'browseChunks',
+  'browseLists',
 ] as const;
 
 const PRUNE_BATCH = 200;

@@ -367,6 +367,13 @@ export default defineSchema({
     ])
     .index('by_syncVersion', ['syncVersion']),
 
+  /** One row per generation, written once every letter has its list. */
+  browseLists: defineTable({
+    syncVersion: v.string(),
+    /** `BROWSE_LIST_FORMAT` of the code that built the lists. */
+    format: v.number(),
+  }).index('by_syncVersion', ['syncVersion']),
+
   syncMeta: defineTable({
     key: v.literal('content'),
     contentVersion: v.string(),
