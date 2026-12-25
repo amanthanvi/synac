@@ -1178,6 +1178,48 @@ describe('entry presentation fields', () => {
     });
   });
 
+  it('cites the last duplicate document key in the first bundle for a source', () => {
+    const first = makeBundle();
+    const document = at(first.documents, 0);
+    first.documents = [
+      { ...document, title: 'First' },
+      { ...document, title: 'Last' },
+    ];
+    const second = makeBundle({
+      documents: [{ ...document, title: 'Second bundle' }],
+      entries: [{ ...at(first.entries, 0), slug: 'trap-door' }],
+    });
+    const result = compileContent(makeInput({ bundles: [first, second] }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(
+      result.dataset.senses.map((sense) => at(sense.citations, 0)),
+    ).toMatchObject([{ documentTitle: 'Last' }, { documentTitle: 'Last' }]);
+  });
+
+  it('reads each bundle document list a fixed number of times', () => {
+    // Rebuilding the lookup per entry made compiling quadratic.
+    const readsFor = (entryCount: number): number => {
+      const bundle = makeBundle();
+      const entry = at(bundle.entries, 0);
+      bundle.entries = Array.from({ length: entryCount }, (_, index) => ({
+        ...entry,
+        slug: `entry-${index}`,
+      }));
+      const { documents } = bundle;
+      let reads = 0;
+      Object.defineProperty(bundle, 'documents', {
+        get: () => {
+          reads += 1;
+          return documents;
+        },
+      });
+      expect(compileContent(makeInput({ bundles: [bundle] })).ok).toBe(true);
+      return reads;
+    };
+    expect(readsFor(20)).toBe(readsFor(1));
+  });
+
   it('records tag provenance and counts each lane', () => {
     const result = compileContent(
       makeInput({
