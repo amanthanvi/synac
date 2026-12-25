@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 
 import { finalizeBundle } from './bundle.js';
 
-it('names each removed entry and refuses to remove more than a tenth', () => {
+it('names each removed entry and refuses a large loss', () => {
   const source = sourceFileSchema.parse({
     slug: 'niccs-glossary',
     name: 'NICCS',
@@ -68,7 +68,17 @@ it('names each removed entry and refuses to remove more than a tenth', () => {
   expect(warn).toHaveBeenCalledWith('[niccs-glossary] removed TERM:term-100');
   expect(finalize(drafts.slice(20)).entries).toHaveLength(180);
   expect(() => finalize(drafts.slice(21))).toThrow(
-    /refusing to remove 21 of 200 entries/,
+    /refusing to remove 21 of 200 entries and add 0/,
+  );
+
+  // Renaming some terms is fine. Replacing most of them is not.
+  const renamed = (count: number) =>
+    drafts.map((entry, i) =>
+      i < count ? { ...entry, slug: `${entry.slug}-renamed` } : entry,
+    );
+  expect(finalize(renamed(100)).entries).toHaveLength(200);
+  expect(() => finalize(renamed(101))).toThrow(
+    /refusing to remove 101 of 200 entries and add 101/,
   );
   expect(() => finalize([])).toThrow(/refusing to remove 200 of 200/);
   warn.mockRestore();

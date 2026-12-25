@@ -107,3 +107,13 @@ export function extractHrefById(
   const href = attributes.match(/\bhref=["']([^"']+)["']/i)?.[1];
   return href ? decodeHtmlEntities(href) : null;
 }
+
+/** Last path segment of a URL, decoded; a stray `%` is left as it is. */
+export function lastPathSegment(url: URL): string {
+  const segment = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}

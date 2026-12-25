@@ -5,6 +5,7 @@ import {
   decodeHtmlEntities,
   extractFirstInnerHtmlByClass,
   extractHrefPaths,
+  lastPathSegment,
   stripHtmlTags,
 } from '../html.js';
 import {
@@ -68,9 +69,7 @@ export function parseOwaspVulnerabilityPage(
 
 /** Stable natural id for a vulnerability page, from the /vulnerabilities/<segment> path. */
 export function vulnerabilitySlugFromUrl(pageUrl: string): string | null {
-  const segment =
-    new URL(pageUrl).pathname.split('/').filter(Boolean).pop() ?? '';
-  const slug = slugify(decodeURIComponent(segment));
+  const slug = slugify(lastPathSegment(new URL(pageUrl)));
   return slug || null;
 }
 
@@ -155,7 +154,6 @@ export async function runOwaspVulnerabilities(
   const entries: DraftEntry[] = [];
   const seenEntryKeys = new Set<string>();
   let readPages = 0;
-  let keptPages = 0;
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
 
   for (const pageUrl of pageUrls) {
@@ -183,7 +181,6 @@ export async function runOwaspVulnerabilities(
       );
       if (res.status === 304) readPages += 1;
       else if (kept.length > 0 || res.status !== 200) {
-        if (kept.length > 0) keptPages += 1;
         console.warn(
           `[owasp-vulnerabilities] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${pageUrl}: ${
             res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
@@ -249,10 +246,7 @@ export async function runOwaspVulnerabilities(
     });
   }
 
-  if (keptPages > 0 && readPages === 0)
-    throw new Error(
-      `no page could be read; ${keptPages} failed or did not parse`,
-    );
+  if (readPages === 0) throw new Error('no page could be read');
 
   return finalizeBundle({
     source: ctx.source,

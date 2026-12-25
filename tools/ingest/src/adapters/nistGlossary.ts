@@ -12,6 +12,7 @@ import {
   extractFirstById,
   extractHrefById,
   extractHrefPaths,
+  lastPathSegment,
 } from '../html.js';
 import {
   conditionalHeaders,
@@ -190,10 +191,7 @@ export function parseNistTermPage(html: string): ParsedNistTerm | null {
 
 /** Stable natural id for a term page, derived from the /glossary/term/<segment> URL path. */
 export function termSlugFromUrl(termUrl: string): string | null {
-  const segment =
-    new URL(termUrl, TERM_URL_BASE).pathname.split('/').filter(Boolean).pop() ??
-    '';
-  const slug = slugify(decodeURIComponent(segment));
+  const slug = slugify(lastPathSegment(new URL(termUrl, TERM_URL_BASE)));
   return slug || null;
 }
 
@@ -282,7 +280,6 @@ export async function runNistGlossary(
   const seeAlsoBySlug = new Map<string, string[]>();
   const seenEntryKeys = new Set<string>();
   let readPages = 0;
-  let keptPages = 0;
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
   const listedTerms = termUrls.slice(0, ctx.maxItems);
   const listedKeys = new Set([
@@ -368,7 +365,6 @@ export async function runNistGlossary(
       );
       if (res.status === 304) readPages += 1;
       else if (kept.length > 0 || res.status !== 200) {
-        if (kept.length > 0) keptPages += 1;
         console.warn(
           `[nist-glossary] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${termUrl}: ${
             res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
@@ -440,10 +436,7 @@ export async function runNistGlossary(
     seeAlsoBySlug.set(slug, parsed.seeAlso);
   }
 
-  if (keptPages > 0 && readPages === 0)
-    throw new Error(
-      `no page could be read; ${keptPages} failed or did not parse`,
-    );
+  if (readPages === 0) throw new Error('no page could be read');
 
   // The content compiler rejects relationships to unknown entries, so a target
   // that this run did not ingest is dropped rather than guessed.

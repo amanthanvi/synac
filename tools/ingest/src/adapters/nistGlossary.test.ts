@@ -191,6 +191,7 @@ describe('nist term url natural ids', () => {
     expect(termSlugFromUrl('/glossary/term/security_domain')).toBe(
       'security-domain',
     );
+    expect(termSlugFromUrl('/glossary/term/5%_rule')).toBe('5-rule');
   });
 });
 

@@ -31,11 +31,12 @@ export function shortContentType(
 }
 
 /**
- * A run that removes more than this share of a source's entries is refused.
- * Small sources may lose a few entries without tripping it.
+ * A run is refused when it would remove more than half of a source's entries, or
+ * leave the source more than a tenth smaller. Renamed entries count as removed
+ * and added, so a source that renames some of its terms still gets through.
  */
-const MAX_REMOVED_SHARE = 0.1;
-const MAX_REMOVED_ENTRIES = 10;
+const MAX_REMOVED_SHARE = 0.5;
+const MAX_SHRINK_SHARE = 0.1;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -98,19 +99,22 @@ export function finalizeBundle(input: {
     entries,
   });
 
-  const kept = new Set(entries.map((e) => `${e.entryType}:${e.slug}`));
-  const removed = [...previousEntries.keys()].filter((key) => !kept.has(key));
-  const limit = Math.max(
-    MAX_REMOVED_ENTRIES,
-    previousEntries.size * MAX_REMOVED_SHARE,
+  const current = new Set(entries.map((e) => `${e.entryType}:${e.slug}`));
+  const before = previousEntries.size;
+  const removed = [...previousEntries.keys()].filter(
+    (key) => !current.has(key),
   );
-  if (removed.length > 0 && (kept.size === 0 || removed.length > limit)) {
-    throw new Error(
-      `refusing to remove ${removed.length} of ${previousEntries.size} entries, starting with ${removed.slice(0, 3).join(', ')}`,
-    );
-  }
   for (const key of removed)
     console.warn(`[${input.source.slug}] removed ${key}`);
+  const added = current.size - (before - removed.length);
+  if (
+    removed.length > before * MAX_REMOVED_SHARE ||
+    before - current.size > Math.max(1, before * MAX_SHRINK_SHARE)
+  ) {
+    throw new Error(
+      `refusing to remove ${removed.length} of ${before} entries and add ${added}; each one is named above`,
+    );
+  }
 
   // Byte-identical short-circuit: ignore run timestamps when comparing.
   if (input.previous) {
