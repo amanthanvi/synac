@@ -62,7 +62,7 @@ export const entrySlugsPage = query({
       };
     }
     // A list cursor means nothing to the walk below, so the caller starts over.
-    if (position) {
+    if (args.paginationOpts.cursor !== null && position !== null) {
       return {
         page: [],
         isDone: true,

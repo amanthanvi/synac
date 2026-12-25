@@ -47,7 +47,7 @@ describe('collectEntrySlugs', () => {
       { cursor: null, expectedVersion: null, fresh: false },
       { cursor: 'old-cursor', expectedVersion: 'v1', fresh: false },
       { cursor: 'old-cursor', expectedVersion: 'v1', fresh: true },
-      { cursor: null, expectedVersion: 'v2', fresh: false },
+      { cursor: null, expectedVersion: 'v2', fresh: true },
     ]);
     expect(records.map((record) => record.slug)).toEqual(['new']);
   });
@@ -87,7 +87,8 @@ describe('collectEntrySlugs', () => {
     expect(await slugs()).toEqual(['v2-first', 'v2-last']);
     calls = 0;
     expect(await slugs()).toEqual(['v2-first', 'v2-last']);
-    expect(calls).toBe(1);
+    // The changed answer and the first page. The last page comes from the cache.
+    expect(calls).toBe(2);
     active = 'v3';
     expect(await slugs()).toEqual(['v3-first', 'v3-last']);
     active = 'v2';

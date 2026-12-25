@@ -57,14 +57,15 @@ export async function startSlugLists(
  * Appends entries in the transaction that stages them. Entries of one type
  * must arrive in slug order, which is the order readers get. If they do not,
  * the lists are dropped here and rebuilt from the entries after the commit.
+ * `false` means there are no lists to append to, or no longer.
  */
 export async function appendSlugs(
   ctx: MutationCtx,
   syncVersion: string,
   entries: EntrySlug[],
-): Promise<void> {
+): Promise<boolean> {
   const lists = await slugLists(ctx, syncVersion);
-  if (!lists) return;
+  if (!lists) return false;
   const progress = { TERM: lists.TERM, ACRONYM: lists.ACRONYM };
   for (const entryType of ['TERM', 'ACRONYM'] as const) {
     const slugs = entries
@@ -76,7 +77,7 @@ export async function appendSlugs(
     for (const { slug } of slugs) {
       if (slug <= lastSlug) {
         await ctx.db.delete(lists._id);
-        return;
+        return false;
       }
       lastSlug = slug;
     }
@@ -84,6 +85,7 @@ export async function appendSlugs(
     progress[entryType] = { count: start + slugs.length, lastSlug };
   }
   await ctx.db.patch(lists._id, progress);
+  return true;
 }
 
 /**
@@ -132,8 +134,9 @@ export async function rebuildSlugListsStep(
       )
       .take(ENTRIES_PER_STEP);
     if (entries.length > 0) {
-      await appendSlugs(ctx, syncVersion, entries);
-      return 'more';
+      if (await appendSlugs(ctx, syncVersion, entries)) return 'more';
+      console.error('stored entries repeat a slug or are out of slug order');
+      return 'failed';
     }
   }
   if (await finishSlugLists(ctx, syncVersion, entryCount)) return 'done';
@@ -174,7 +177,7 @@ export async function readSlugs(
       return { slugs, nextPosition: chunk.start };
     slugs.push(...chunk.slugs);
   }
-  // Only the start of a row is ever handed out as a position.
-  if (position > 0 && slugs.length === 0) return null;
+  // This also catches a position that no row starts at.
+  if (position + slugs.length !== lists[entryType].count) return null;
   return { slugs, nextPosition: null };
 }
