@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { ROUTES } from './helpers';
+/** A page with fixed text, so new content cannot change which fonts it needs. */
+const PLAIN_PAGE = '/legal/privacy';
 
 /** Records the font files a page fetches, by name without the build hash. */
 function recordFonts(page: Page): string[] {
@@ -23,6 +24,7 @@ async function drawnFonts(page: Page, selector: string): Promise<string[]> {
     selector,
   });
   const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+  await cdp.detach();
   return fonts.map((font) => font.familyName);
 }
 
@@ -31,13 +33,13 @@ test('a phone loads one font file for a page without code', async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const files = recordFonts(page);
-  await page.goto(ROUTES.home, { waitUntil: 'networkidle' });
+  await page.goto(PLAIN_PAGE, { waitUntil: 'networkidle' });
   expect(files).toEqual(['geist_latin']);
 });
 
 test('the ⌘K hint does not load the second Mono file', async ({ page }) => {
   const files = recordFonts(page);
-  await page.goto(ROUTES.home, { waitUntil: 'networkidle' });
+  await page.goto(PLAIN_PAGE, { waitUntil: 'networkidle' });
   expect(files.sort()).toEqual(['geist_latin', 'geist_mono_latin']);
 });
 
