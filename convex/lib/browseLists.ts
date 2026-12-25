@@ -17,12 +17,17 @@ const MAX_LISTED_ITEMS = BROWSE_PAGE_MAX * BROWSE_PAGE_SIZE_MAX;
 /** One page of the website, which then reads exactly one chunk. */
 const ITEMS_PER_CHUNK = 50;
 /**
- * A step reads every entry of a letter, and Convex stops a transaction at
- * 16 MiB. The largest letter has 849 entries, about 1.1 MB. In a corpus ten
- * times as large it had 8,490 entries, 11.2 MB. A letter above this limit gets
- * no list, and readers scan it. The build goes on with the next letter.
+ * A step reads every entry of a letter. Convex stops a transaction at 16 MiB and
+ * its code after one second, and a letter of 11.2 MB took 0.9 seconds on a fast
+ * PC. The largest letter today has 849 entries, about 1.1 MB. A letter above
+ * this limit gets no list, and readers scan it.
  */
-const MAX_LETTER_BYTES = 12 * 1024 * 1024;
+const MAX_LETTER_BYTES = 4 * 1024 * 1024;
+/**
+ * Raise this when `browseItems`, `sortForBrowse` or the letters change. Readers
+ * then ignore lists from older code, and the next sync replaces them.
+ */
+const BROWSE_LIST_FORMAT = 1;
 
 /** The build goes through these in order, one per step. */
 const LISTED_LETTERS = (['TERM', 'ACRONYM'] as const).flatMap((entryType) =>
@@ -123,7 +128,8 @@ export async function hasBrowseLists(
   const last = LISTED_LETTERS.at(-1);
   if (!last) return true;
   const list = { syncVersion, ...last, sort: 'updated' as const };
-  return (await chunksBetween(ctx, list, 0, 1).first()) !== null;
+  const chunk = await chunksBetween(ctx, list, 0, 1).first();
+  return chunk?.format === BROWSE_LIST_FORMAT;
 }
 
 /**
@@ -146,9 +152,11 @@ export async function buildBrowseListStep(
     target.letter,
   )) {
     bytes += getDocumentSize(entry);
-    if (bytes > MAX_LETTER_BYTES) return true;
+    if (bytes > MAX_LETTER_BYTES) break;
     entries.push(entry);
   }
+  const skipped = bytes > MAX_LETTER_BYTES;
+  if (skipped) entries.length = 0;
   const tags = await browseTags(ctx, syncVersion);
   for (const sort of ['title', 'updated'] as const) {
     const list = { syncVersion, ...target, sort };
@@ -156,19 +164,25 @@ export async function buildBrowseListStep(
       await ctx.db.delete(chunk._id);
     sortForBrowse(entries, sort);
     const items = browseItems(entries.slice(0, MAX_LISTED_ITEMS), tags);
-    // A letter without entries gets one empty chunk, which holds its total.
+    // A letter without entries, or a skipped one, gets one empty chunk.
     let start = 0;
     do {
       await ctx.db.insert('browseChunks', {
         ...list,
         start,
         total: entries.length,
+        format: BROWSE_LIST_FORMAT,
+        skipped,
         items: items.slice(start, start + ITEMS_PER_CHUNK),
       });
       start += ITEMS_PER_CHUNK;
     } while (start < items.length);
   }
   return true;
+}
+
+function isUsable(chunk: Doc<'browseChunks'>): boolean {
+  return chunk.format === BROWSE_LIST_FORMAT && !chunk.skipped;
 }
 
 /**
@@ -185,12 +199,16 @@ export async function readBrowseList(
   const stored: BrowseItem[] = [];
   let total: number | undefined;
   for await (const chunk of chunksBetween(ctx, list, start, to)) {
+    if (!isUsable(chunk)) return null;
     stored.push(...chunk.items);
     total = chunk.total;
   }
-  // Past the end there is no chunk, but the first one still has the total.
-  total ??= (await chunksBetween(ctx, list, 0, 1).first())?.total;
-  if (total === undefined) return null;
+  if (total === undefined) {
+    // Past the end there is no chunk, but the first one still has the total.
+    const first = await chunksBetween(ctx, list, 0, 1).first();
+    if (!first || !isUsable(first)) return null;
+    total = first.total;
+  }
   const items = stored.slice(from - start, to - start);
   // Fewer items than the total promises means that a chunk is missing.
   return items.length === Math.max(0, Math.min(total, to) - from)

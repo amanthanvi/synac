@@ -924,7 +924,9 @@ export const status = internalQuery({
       ...meta,
       /** `false` while readers of the active content use the slow route. */
       listsReady:
-        !meta.contentVersion || (await hasSlugLists(ctx, meta.contentVersion)),
+        !meta.contentVersion ||
+        ((await hasSlugLists(ctx, meta.contentVersion)) &&
+          (await hasBrowseLists(ctx, meta.contentVersion))),
     };
   },
 });

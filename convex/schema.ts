@@ -351,6 +351,10 @@ export default defineSchema({
     start: v.number(),
     /** Entries under the letter. The items stop where the last page ends. */
     total: v.number(),
+    /** `BROWSE_LIST_FORMAT` of the code that wrote the row. */
+    format: v.number(),
+    /** The letter is too large for a list, so readers scan it. */
+    skipped: v.boolean(),
     items: v.array(browseItemValidator),
     syncVersion: v.string(),
   })

@@ -108,7 +108,7 @@ async function insertEntries(
   t: TestConvex,
   prefix: string,
   count: number,
-  summaryText?: string,
+  options: { summaryText?: string; entryType?: EntryType } = {},
 ) {
   await t.run(async (ctx) => {
     for (let index = 0; index < count; index += 1) {
@@ -116,11 +116,7 @@ async function insertEntries(
         `${prefix}${String(index).padStart(5, '0')}`,
         index,
       );
-      await ctx.db.insert('entries', {
-        ...row,
-        ...(summaryText === undefined ? {} : { summaryText }),
-        syncVersion: 'v1',
-      });
+      await ctx.db.insert('entries', { ...row, ...options, syncVersion: 'v1' });
     }
   });
 }
@@ -262,6 +258,26 @@ describe('browse lists', () => {
     expect(await everyPage(t)).toEqual(built);
   });
 
+  test('lists in an older format are not used, and the next sync replaces them', async () => {
+    const t = convexTest(schema, modules);
+    await seedDataset(t, 'v1', small);
+    await runScheduled(t);
+    const listsReady = async () =>
+      (await t.query(internal.sync.status, {}))?.listsReady;
+    expect(await servedFromList(t)).toBe(true);
+    expect(await listsReady()).toBe(true);
+
+    for (const row of await lists(t))
+      await t.run((ctx) => ctx.db.patch(row._id, { format: 0 }));
+    expect(await servedFromList(t)).toBe(false);
+    expect(await listsReady()).toBe(false);
+
+    await stageDataset(t, 'v1', small);
+    await runScheduled(t);
+    expect(await servedFromList(t)).toBe(true);
+    expect(await listsReady()).toBe(true);
+  });
+
   test('two overlapping builds store each list once', async () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
@@ -389,8 +405,12 @@ describe('browse lists', () => {
   test('a letter too large for one step is scanned, and the others are not', async () => {
     const t = convexTest(schema, modules);
     await seedDataset(t, 'v1', small);
-    await insertEntries(t, 'Q', 26, 'x'.repeat(500_000));
+    const summaryText = 'x'.repeat(500_000);
+    await insertEntries(t, 'Q', 26, { summaryText });
+    // The last letter of the build, which tells whether the lists are built.
+    await insertEntries(t, '9', 26, { summaryText, entryType: 'ACRONYM' });
     await runScheduled(t);
+    expect((await t.query(internal.sync.status, {}))?.listsReady).toBe(true);
     expect((await browse(t, { letter: 'q' })).totalMatches).toBe(26);
     expect(await servedFromList(t, 'q')).toBe(false);
     expect(await servedFromList(t, 'r')).toBe(true);
