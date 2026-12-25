@@ -9,8 +9,7 @@ syncs the full content dataset.
 
 Enable scheduled backups for the Convex deployment in the Convex dashboard,
 under Settings then Backups. These cover runtime data, which today is the rate
-limiter state. They are a convenience, not the real restore path. There is no
-runtime view-count data to lose, because the site does not track views.
+limiter state, and losing that is acceptable.
 
 GitHub holds the source of truth. Protect `main` with branch protection and
 required CI, and keep CODEOWNERS current.
@@ -23,7 +22,3 @@ required CI, and keep CODEOWNERS current.
    `git commit --allow-empty -m "chore: redeploy" && git push`. The sync is
    idempotent and rebuilds the full content dataset.
 3. Verify with `npx convex run sync:status --prod` and a public smoke test.
-
-The repository plus a resync is the restore path that matters. A Convex backup
-only saves you the rate limiter state, and losing that is acceptable
-degradation.

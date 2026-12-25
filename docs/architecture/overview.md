@@ -71,13 +71,12 @@ are never touched by sync.
   references from `convex/_generated/api` via `src/lib/convex.ts`.
 
 Pages and API routes read through a server-side data cache keyed by cache tags.
-For content, that cache is not time-based. It holds the current generation until
-something drops the tag. The deploy workflow calls the revalidate endpoint once
-the content sync finishes, which drops the `content` tag and makes the next
-request rebuild from the new generation. A missed revalidate call degrades to
-stale pages, not to wrong data: the API and the pages both read the same active
-generation, so they stay consistent with each other and simply lag until the
-next successful revalidate.
+The deploy workflow calls the revalidate endpoint once the content sync
+finishes, which marks everything under the `content` tag stale. The next request
+for each cached read still gets the old copy and starts a refresh in the
+background; later requests get the new generation. Content reads also go stale
+after an hour (`CONTENT_TTL_SECONDS` in `apps/web/src/lib/convex.ts`), so a
+missed revalidate call means stale pages for a while, not wrong data.
 
 ## Ingest plane (GitHub Actions)
 

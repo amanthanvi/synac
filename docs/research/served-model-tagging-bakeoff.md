@@ -3,6 +3,8 @@
 **Decision memo — research only**
 **Source access date:** 2026-08-09
 **Scope:** sparse, offline, multi-label cybersecurity tagging; no human annotation or adjudication.
+**Status:** the taxonomy now has eleven tags, not the eight described below. The three-finalist recommendation is superseded:
+only Terra `max` advances to the sealed comparison, and Terra `xhigh` and Luna `max` are archived sensitivity checks.
 
 ## Recommendation
 
@@ -63,8 +65,6 @@ This produces **synthetic reference labels** and explicit "unresolved" cells. It
 | First-party source claim    | OpenAI exposes the named model capabilities, prices, Batch behavior, and reasoning-effort guidance; vendor cards describe the upstream local-model architectures.                                                                                                                                                                                                   | Vendor benchmark claims do not prove performance on SynAc definitions, sparse positives, or adversarial cybersecurity text.                                                                                        |
 | Design hypothesis           | A local cross-vendor panel can produce the synthetic reference while separated local-encoder and served candidates compete as classifiers.                                                                                                                                                                                                                          | Independence, calibration, semantic validity, cost/quality dominance, and reproducibility must be measured under the frozen protocol.                                                                              |
 
-The eight-versus-eleven mismatch is a hard precondition. Do not run an "11-tag" benchmark by silently mapping it to the current eight production tags. First freeze exactly eleven stable IDs plus inclusion, exclusion, and boundary rules, or explicitly scope the benchmark to the current taxonomy.
-
 ## What the local inventory actually contains
 
 This is measured runtime evidence, collected with "ollama --version", "ollama list", and "ollama show <tag> --modelfile" on 2026-08-09. It is not a claim that the packages exactly equal a particular upstream checkpoint. The "FROM" values are local Ollama blob identities, not vendor model-card revisions.
@@ -91,7 +91,7 @@ The following are upstream first-party model-card facts, not local benchmark res
 | "granite3.3:8b"  | IBM describes an 8B, 128K, instruction-tuned model with explicit text-classification, extraction, function-calling, and structured-reasoning capabilities. [IBM model card](https://huggingface.co/ibm-granite/granite-3.3-8b-instruct)     | Primary P3; strongest purpose-fit hypothesis for evidence-bearing classification. | Generic capability listing is not a SynAc tagging score. Keep semantic validation outside the model.                                                                                                           |
 | "llama3.1:8b"    | Meta describes the 8B text model as an autoregressive optimized Transformer with GQA and 128K context; the instruct version is aimed at multilingual dialogue. [Meta model card](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct)   | Primary P4; independent provider/family contrast.                                 | Custom Llama 3.1 Community License; text-only, no native SynAc evaluation.                                                                                                                                     |
 | "phi4-mini:3.8b" | Microsoft describes a 3.8B dense decoder-only Transformer with 128K context, GQA, a 200K vocabulary, SFT/DPO post-training, and function-calling improvements. [Microsoft model card](https://huggingface.co/microsoft/Phi-4-mini-instruct) | Held-out arbiter A1 and low-memory challenger.                                    | Smallest candidate; do not interpret speed/cost as evidence of sufficient rare-tag recall.                                                                                                                     |
-| "mistral:7b"     | Mistral's v0.3 card lists 7B parameters, 32K context, Apache 2.0 weights, and a function-calling-capable v0.3 instruct release. [Mistral model card](https://docs.mistral.ai/models/model-cards/mistral-7b-0-3)                             | Held-out arbiter A2 / historical diversity challenger.                            | Mistral marks this model retired and recommends a newer model for new integrations. Do not make it the sole or release-blocking primary lane.                                                                  |
+| "mistral:7b"     | Mistral's v0.3 card lists 7B parameters, 32K context, Apache 2.0 weights, and a function-calling-capable v0.3 instruct release. [Mistral model card](https://docs.mistral.ai/models/model-cards/mistral-7b-0-3), [v0.3 instruct card](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3)                             | Held-out arbiter A2 / historical diversity challenger.                            | Mistral marks this model retired and recommends a newer model for new integrations. Do not make it the sole or release-blocking primary lane.                                                                  |
 
 All six are distinct named vendor families, which makes a cross-family panel plausible. It does **not** prove statistically independent errors: fine-tunes, training overlap, quantization, prompt format, and shared public sources can correlate failures. Measure error-indicator correlation on frozen, source-verifiable controls before accepting any lane.
 
@@ -244,20 +244,8 @@ Taxonomy/benchmark version 2 replaces those examples with
 `fallback-channels` and `vulnerability-assessment-and-management`. The corrected
 fixture hash is
 `28ae4540e3c7e84564e1e4fd0c337d80105ebb13d6b34c569329c75ccf2c465b`.
-The central scorer reports:
-
-| Model | Effort | Balanced accuracy | Worst-Tag balanced accuracy |
-| ----- | ------ | ----------------: | --------------------------: |
-| Luna  | low    |             80.9% |                       50.0% |
-| Luna  | medium |             89.1% |                       60.0% |
-| Luna  | high   |            100.0% |                      100.0% |
-| Luna  | xhigh  |            100.0% |                      100.0% |
-| Luna  | max    |            100.0% |                      100.0% |
-| Terra | low    |             99.1% |                       90.0% |
-| Terra | medium |             97.3% |                       90.0% |
-| Terra | high   |             98.2% |                       90.0% |
-| Terra | xhigh  |            100.0% |                      100.0% |
-| Terra | max    |             98.2% |                       90.0% |
+The central scorer's results are in
+[`results.md`](../../experiments/tagging/served-model-bakeoff/results.md).
 
 These numbers are **not promotion evidence**. The anchors and 5/5 balance are
 public, v2 followed v1 in the same agent/file lanes, and the Codex agents could
@@ -277,18 +265,7 @@ effort: original benchmark order and exact reverse order. All 20 requests
 completed without API errors and satisfied the strict JSON Schema. The scorer
 then applied stricter semantic checks to rule IDs and evidence keys.
 
-| Model | Effort | Contract          | Balanced accuracy | Worst Tag | Mirror flips | Reasoning tokens | Two-pass Batch cost |
-| ----- | ------ | ----------------- | ----------------: | --------: | -----------: | ---------------: | ------------------: |
-| Terra | max    | PASS              |             97.7% |     90.0% |         0.9% |           60,242 |           $0.505970 |
-| Terra | xhigh  | PASS              |             96.8% |     85.0% |         0.9% |           17,242 |           $0.250106 |
-| Luna  | max    | FAIL: 2 rule IDs  |             96.4% |     85.0% |         1.8% |           91,366 |           $0.068863 |
-| Terra | low    | PASS              |             95.9% |     80.0% |         0.9% |            1,536 |           $0.159020 |
-| Luna  | low    | FAIL: 24 rule IDs |             95.9% |     80.0% |         4.5% |              183 |           $0.014401 |
-| Terra | high   | FAIL: 3 rule IDs  |             95.5% |     80.0% |         1.8% |            6,116 |           $0.181568 |
-| Terra | medium | FAIL: 48 rule IDs |             95.5% |     80.0% |         0.0% |            3,055 |           $0.165836 |
-| Luna  | high   | FAIL: 2 rule IDs  |             94.5% |     80.0% |         1.8% |           12,603 |           $0.021577 |
-| Luna  | xhigh  | FAIL: 1 rule ID   |             94.5% |     80.0% |         1.8% |           35,647 |           $0.035802 |
-| Luna  | medium | FAIL: 3 rule IDs  |             94.1% |     75.0% |         4.5% |            3,405 |           $0.017101 |
+Results per configuration: [`api-results.md`](../../experiments/tagging/served-model-bakeoff/api-results.md).
 
 “Contract” is stricter than JSON-schema validity. Every raw response had the
 required shape and all 110 decisions; failures above are out-of-range
@@ -371,24 +348,3 @@ Do not call a majority, a Terra result, or a synthetic-panel aggregate ground tr
 - **Reproducibility:** OpenAI calls fixed-seed behavior best-effort; local quantizations/templates can change independently of an upstream card. Raw artifacts, not a model nickname, are the record.
 - **Cost and egress:** Batch has a 24-hour window and live prices; its eventual cost is dominated by total billed output/reasoning. Submit only public, approved content to an external provider and obtain approval before a materially costly batch.
 - **Mistral retirement:** retain it only as a version-locked diverse challenger while it earns its role; its vendor says not to choose it for new integrations.
-
-## Primary sources
-
-All external claims above are from first-party vendor documentation or vendor-controlled model cards, accessed 2026-08-09.
-
-| ID  | Source                                   | Exact URL                                                                                      |
-| --- | ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| O1  | OpenAI GPT-5.6 Terra model page          | <https://developers.openai.com/api/docs/models/gpt-5.6-terra>                                  |
-| O2  | OpenAI GPT-5.6 Luna model page           | <https://developers.openai.com/api/docs/models/gpt-5.6-luna>                                   |
-| O3  | OpenAI GPT-5.6 model guidance            | <https://developers.openai.com/api/docs/guides/latest-model>                                   |
-| O4  | OpenAI Batch API guide                   | <https://developers.openai.com/api/docs/guides/batch>                                          |
-| O5  | OpenAI Structured Outputs guide          | <https://developers.openai.com/api/docs/guides/structured-outputs>                             |
-| O6  | OpenAI reproducibility cookbook          | <https://developers.openai.com/cookbook/examples/reproducible_outputs_with_the_seed_parameter> |
-| R1  | Ollama Structured Outputs documentation  | <https://docs.ollama.com/capabilities/structured-outputs>                                      |
-| L1  | Qwen Qwen3-8B model card                 | <https://huggingface.co/Qwen/Qwen3-8B>                                                         |
-| L2  | Google Gemma 3 12B IT model card         | <https://huggingface.co/google/gemma-3-12b-it>                                                 |
-| L3  | Meta Llama 3.1 8B Instruct model card    | <https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct>                                      |
-| L4  | IBM Granite 3.3 8B Instruct model card   | <https://huggingface.co/ibm-granite/granite-3.3-8b-instruct>                                   |
-| L5  | Microsoft Phi-4-mini-instruct model card | <https://huggingface.co/microsoft/Phi-4-mini-instruct>                                         |
-| L6  | Mistral 7B v0.3 model card               | <https://docs.mistral.ai/models/model-cards/mistral-7b-0-3>                                    |
-| L7  | Mistral 7B Instruct v0.3 model card      | <https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3>                                    |

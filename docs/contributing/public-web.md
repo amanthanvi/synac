@@ -28,17 +28,10 @@ Pages and route handlers reach Convex only through the helpers in
 Do not call Convex from client components. The service key must never reach
 the browser, and the helpers are the only place that boundary is enforced.
 
-## Styling rules
+## Style
 
-- CSS Modules only (`*.module.css`).
-- No Tailwind, styled-components, or similar.
-- Prefer updating existing primitives over inventing new one-off patterns.
-
-## TypeScript rules
-
-- No TS suppression (`as any`, `@ts-ignore`, `@ts-expect-error`).
-- Keep changes small and readable. Coordinate large refactors in an issue
-  first.
+Follow "Code style (public web)" in `CONTRIBUTING.md`. Coordinate large
+refactors in an issue first.
 
 ## Accessibility
 
@@ -59,25 +52,6 @@ checklist before opening a PR:
 
 The e2e suite runs an axe scan. Serious and critical findings fail the build.
 
-## UX expectations
-
-For UI PRs, include:
-
-- Desktop screenshot
-- Mobile screenshot
-- Accessibility notes covering keyboard, focus, and color contrast
-
 ## Run locally
 
-Follow `docs/contributing/local-dev.md`.
-
-## Run the end-to-end tests
-
-Bring up the full local stack first. `docs/contributing/local-dev.md` has the
-exact commands. Once the built web app is serving on port 3000, run:
-
-```sh
-E2E_BASE_URL=http://localhost:3000 pnpm --filter @synac/e2e test:e2e
-```
-
-The suite is Playwright plus axe, and it runs on chromium only.
+Follow `docs/contributing/local-dev.md`. It also covers the end-to-end suite.

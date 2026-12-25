@@ -81,12 +81,6 @@ components:
     rounded: '{rounded.md}'
     height: '36px'
     padding: '0 16px'
-  badge:
-    backgroundColor: '{colors.surface}'
-    textColor: '{colors.ink-muted}'
-    rounded: '999px'
-    height: '22px'
-    padding: '0 8px'
 ---
 
 # Design System: SynAc public web app
@@ -126,7 +120,7 @@ Warm-tinted neutrals with a single blue accent; frontmatter holds the light pale
 | `--bg-2`                          | #f1efec                     | #262320                     | recessed / hover fills                |
 | `--fg`                            | #211f1c                     | #ece9e4                     | primary text                          |
 | `--fg-muted`                      | #6c675f                     | #a49d93                     | secondary text (summaries, ledes)     |
-| `--fg-subtle`                     | #6e695f                     | #8b857b                     | tertiary (meta, labels, type markers) |
+| `--fg-subtle`                     | #6e695f                     | #948e83                     | tertiary (meta, labels, type markers) |
 | `--border` / `-hover` / `-strong` | #e8e5e0 / #d5d1ca / #c6c1b8 | #2f2c28 / #3d3934 / #4b463f | hairlines                             |
 | `--accent` / `-hover`             | #2563eb / #1d4ed8           | #85acf8 / #a3c1fa           | links, actions, focus, `--mark-bg`    |
 | `--accent-2`, `--success`         | #047857                     | #34d399                     | secondary/status green                |
@@ -135,8 +129,6 @@ Warm-tinted neutrals with a single blue accent; frontmatter holds the light pale
 Contrast intent: WCAG AA — 4.5:1 floors for text in both themes (commitment recorded in PRODUCT.md; dark accents are lightened, not reused).
 
 **The One Blue Rule.** `--accent` is the only action color on public pages; green/red/amber are status-only.
-
-**The Legacy Alias Rule.** `--bg0`, `--bg1`, `--bg2`, `--muted`, `--accent2`, `--font-serif`, `--shadow`, `--shadow-tight` exist solely so `/admin` keeps rendering. Never use them in new public code; use the hyphenated tokens.
 
 ## Typography
 
@@ -150,23 +142,23 @@ Fixed-rem scale, ~1.2 ratio, each size paired with a line-height token: `--text-
 
 - Shell: `PageShell` centers `--page-max` 1200px with `--page-pad-x` 20px; sticky `SiteHeader` (blurred `--bg-0` at 86%, hairline bottom) above `<main>`, `SiteFooter` below. Skip link (`.srOnly`) is first focusable.
 - Content column: most pages wrap in `layoutStyles.pageNarrow` = `--content-max` 768px, centered (`src/app/_styles/Layout.module.css`).
-- Entry layout (`_styles/Entry.module.css`): the 768px column never moves; the sense TOC (`StickySenseToc`, 220px) sits in an absolutely-positioned right margin rail at `calc(100% + 48px)`, sticky at top 76px, hidden below 1280px. Rendered only when an entry has ≥3 senses.
-- Browse pattern (terms/acronyms, `src/app/terms/page.tsx`): `PageHeader` → letter index (`_styles/Browse.module.css` `.letters`) → `BrowseControls` → `EntryRowList` → `Pagination`. Tags/sources/recent/search follow the same header-then-list shape.
+- Entry layout (`_styles/Entry.module.css`): the 768px column never moves; the sense rail (`SenseNav`, 220px) sits in an absolutely-positioned right margin rail at `calc(100% + 48px)`, sticky at top 76px, hidden below 1280px, where a scrolling chip row above the senses replaces it. Rendered only when an entry has ≥2 senses.
+- Browse pattern (terms/acronyms, `src/components/BrowsePage.tsx`): `PageHeader` → letter index (`_styles/Browse.module.css` `.letters`) → `BrowseControls` → `EntryRowList` → `Pagination`. Tags/sources/recent/search follow the same header-then-list shape.
 - Spacing: 4/8/12/16/24/32/48/64 (`--space-1..8`). Nav collapses to `MobileNav` ≤920px; row meta reflows to its own line under the title ≤560px; TOC rail hides ≤1279px.
 - Theme: inline nonce'd script in `layout.tsx` applies `data-theme` from localStorage `synac-theme` before paint; no attribute = system `prefers-color-scheme`. `ThemeToggle` cycles system/light/dark. Both `html[data-theme=...]` blocks and the media query carry full palettes.
 - Reduced motion: global `prefers-reduced-motion` kill switch in `globals.css` (animations/transitions to 0.01ms, skeleton goes static).
 
 ## Elevation & Depth
 
-Flat by doctrine. **The Overlay-Only Shadow Rule:** `--shadow-sm`/`--shadow-md` appear only on floating layers — SearchPalette dialog, MobileNav panel, EntryPreviewLink tooltip, focused skip link. In-flow content is separated by hairlines and whitespace, never by shadow or card chrome.
+Flat by doctrine. **The Overlay-Only Shadow Rule:** `--shadow-sm`/`--shadow-md` appear only on floating layers — the SearchPalette dialog and the focused skip link. In-flow content is separated by hairlines and whitespace, never by shadow or card chrome.
 
 ## Shapes
 
-Radii: 6/8/10/14px (`--radius-sm/md/lg/xl`). Controls and list-item hovers use `md`; tooltips/panels `lg`; the palette dialog `xl`; chips and Badge are full pills (999px). Borders are always 1px hairlines (`--border`, darkening to `-hover`/`-strong` on interaction). Links underline with `text-underline-offset: 3px` and a muted decoration color that strengthens on hover. Text selection and `mark` tint with `--mark-bg` (accent at 16%/24%).
+Radii: 6/8/10/14px (`--radius-sm/md/lg/xl`). Controls and list-item hovers use `md`; the large SearchForm `lg`; the palette dialog `xl`; chips are full pills (999px). Borders are always 1px hairlines (`--border`, darkening to `-hover`/`-strong` on interaction). Links underline with `text-underline-offset: 3px` and a muted decoration color that strengthens on hover. Text selection and `mark` tint with `--mark-bg` (accent at 16%/24%).
 
 ## Components
 
-All in `src/components/` unless noted. Every interactive surface has hover + `:focus-visible` (global 2px accent outline) states; lists render explicit empty states; entry routes ship `loading.tsx` skeletons (`.skeleton` shimmer).
+All in `src/components/` unless noted. Every interactive surface has hover + `:focus-visible` (global 2px accent outline) states; lists render explicit empty states.
 
 - **SiteHeader + NavLinks** — sticky blurred bar: brand, primary nav (hover `--bg-2` fill; current page = `--fg` + weight 500 + `aria-current`), then SearchPalette trigger, ThemeToggle, MobileNav.
 - **SearchPalette** — _the single suggestion surface._ Opens via ⌘K, `/` (outside editables), or clicking the header trigger (styled as a quiet 200px search field with mono `⌘K` kbd). Portal overlay, 600px `radius-xl` dialog; empty query lists "Go to" nav items; queries fetch `/api/v1/search` (150ms debounce, 8 results) with a "Search for X" row first. Full combobox/listbox a11y, arrow keys + Enter, focus held in the input.
@@ -174,16 +166,16 @@ All in `src/components/` unless noted. Every interactive surface has hover + `:f
 - **MobileNav** — ≤920px hamburger opening a portal dialog with focus trap, Escape, body scroll lock.
 - **ThemeToggle** — icon-only button cycling system/light/dark, synced via `useSyncExternalStore` + storage events.
 - **EntryRow / EntryRowList** — _the dictionary row idiom_ and the default way to list entries. Hairline-separated rows (top rule on first), 18px medium title (hover → accent), inline TypeMarker, right-aligned meta, 2-line-clamped muted summary at `--measure`. Rows, not cards.
-- **PublicEntryPage** (+ `_styles/Entry.module.css`) — headword block (38px title + TypeMarker baseline-aligned, "stands for" expansions, also-known-as, lede, tags/updated meta line, hairline below); then a flat `<ol>` of senses. Sense numbers (tabular, subtle) render only when >1 sense; each sense: optional heading, definition, left-ruled Examples, per-sense **Sources** (accent-linked source name, doc title, quoted/paraphrased/summarized + accessed date, license/attribution notes). Lede is suppressed when it duplicates a sole sense's definition (prefix/equality check). Relations render as EntryPreviewLinks after a hairline. Deep links `#sense-<id>` with 84px scroll margin.
-- **StickySenseToc** — "On this page" rail; IntersectionObserver + hashchange drive the active item.
-- **EntryPreviewLink** — underlined link with a hover/focus-within tooltip card (title + TypeMarker + 3-line summary); one of the few sanctioned boxes.
-- **PageHeader** — 30px semibold title + optional muted subtitle; `badge` prop is deprecated and unrendered.
-- **Pagination** — Prev / "Page N" / Next; absent directions render at 0.45 opacity with `aria-disabled`.
+- **PublicEntryPage** (+ `_styles/Entry.module.css`) — headword block (38px title + TypeMarker baseline-aligned, "stands for" expansions, also-known-as, lede, tags/updated meta line, hairline below); then a flat `<ol>` of senses. Sense numbers (tabular, subtle) render only when >1 sense; each sense: optional heading, definition, left-ruled Examples, per-sense **Sources** (accent-linked source name, doc title, quoted/paraphrased/summarized + accessed date, license/attribution notes). The compiler omits a lede that only repeats the first sense's definition. Relations render as EntryRelationLinks after a hairline. Deep links `#sense-<id>` with 84px scroll margin.
+- **SenseNav** — two variants: the "On this page" rail from 1280px up, and a horizontally scrolling chip row below that. IntersectionObserver + hashchange drive the active item.
+- **EntryRelationLink** — underlined link + TypeMarker + a button that opens the summary as a left-ruled panel in the flow, not a tooltip, so it works on touch and from the keyboard. Escape closes it.
+- **PageHeader** — 30px semibold title + optional muted subtitle.
+- **Pagination** — Prev / "Page N" / Next; absent directions render in `--fg-subtle` with `aria-disabled` (not reduced opacity, which failed contrast).
 - **BrowseControls** — filter-within-index input (260ms debounced `router.replace`), sort select, pill tag-filter row; all state lives in the URL.
 - **TagDirectory** — client-filtered tag list reusing the hairline-row idiom (`_styles/Tags.module.css`).
 - **Markdown** — sanitized react-markdown (element allowlist, `skipHtml`, http/https/mailto-only URLs); inline code = mono on `--bg-2`.
 - **ui/TypeMarker** — the dictionary part-of-speech idiom: lowercase "term"/"acronym" in 12px `--fg-subtle`. Plain inline text — never a filled pill, border, or background.
-- **ui/Button, ui/Badge, ui/Panel, ui/KeyValue** — primitives. Button: ghost default (hairline, `--bg-1`, 36px; `sm` 30px), primary = ink fill (reserved for real actions, e.g. error-page retry). Badge (pill) and Panel (bordered `radius-lg` box) are admin-leaning; boxes are reserved for overlays and admin, so avoid Panel in public reading surfaces.
+- **ui/Button, ui/KeyValue, ui/Link** — primitives. Button: ghost default (hairline, `--bg-1`, 36px; `sm` 30px), primary = ink fill (reserved for real actions, e.g. error-page retry). Link is the internal link with prefetching off. Boxes are reserved for overlays.
 
 ## Do's and Don'ts
 
@@ -196,5 +188,4 @@ All in `src/components/` unless noted. Every interactive surface has hover + `:f
 ### Don't:
 
 - **Don't** use cards/boxes for in-flow content, shadows outside overlays, or filled pills for entry types (TypeMarker is plain text).
-- **Don't** use mono outside code/slugs/URLs/kbd, or legacy aliases (`--bg0`, `--muted`, `--accent2`, `--font-serif`, `--shadow`) in public code.
-- **Don't** restyle out-of-scope surfaces: `/admin` keeps the legacy card classes in `_styles/Browse.module.css` (marked "still consumed by admin and Phase-5 pages") and the ui primitives as-is; Clerk `SignIn`/`SignUp` render unstyled.
+- **Don't** use mono outside code/slugs/URLs/kbd.

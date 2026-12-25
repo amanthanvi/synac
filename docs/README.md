@@ -6,13 +6,13 @@ This directory contains operational docs, runbooks, and contributor guidance.
 
 - Local dev: `docs/contributing/local-dev.md`
 - Public web UI: `docs/contributing/public-web.md`
-- Docs writing: `docs/contributing/docs.md`
-- Writing tone: `docs/voice.md`
+- Docs writing and tone: `docs/voice.md`
 
 ## Architecture
 
 - System overview: `docs/architecture/overview.md`
 - Public API: `docs/api.md`
+- Public site design: `apps/web/DESIGN.md` and `apps/web/PRODUCT.md`
 
 ## Content + licensing
 

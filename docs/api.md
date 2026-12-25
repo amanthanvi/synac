@@ -3,9 +3,6 @@
 SynAc serves a public read API at `https://synac.app/api/v1`. Every read
 endpoint is a GET, needs no authentication, and answers JSON.
 
-The API reads the same active content generation the site pages read, so an API
-response never disagrees with the rendered page.
-
 ## Routes
 
 | Method | Path                           | Returns                                      |
@@ -43,8 +40,8 @@ Page size is fixed at 20 and is not a parameter.
 
 A query the index would refuse (empty, a single character, or a bare `a`, `an`,
 `and`, `or`, `the`) answers `200` with an empty `results` array and
-`meta.total` 0, not an error. `snippet` marks the matched run with `<<` and
-`>>`.
+`meta.total` 0, not an error. `snippet` is match context. `<<` and `>>`
+mark the match, if shown.
 
 `scope=entries` returns one row per entry:
 
@@ -219,7 +216,7 @@ attestation, deduplicated by source and URL.
         "documentTitle": "NIST CSRC Glossary: domain",
         "citationText": "NIST CSRC Glossary, \"domain\"",
         "locator": null,
-        "contentMode": "SUMMARIZED",
+        "contentMode": "QUOTED",
         "documentSha256": "32d1e3837ae5a7d2e99a63f43c6fea3dd350ffc6ac55b3aaadad250546ad7f87",
         "attributionText": "NIST Computer Security Resource Center Glossary",
         "accessedAt": "2026-07-31T22:52:32.000Z",
@@ -469,11 +466,11 @@ Every `/api/v1` read route sends `access-control-allow-origin: *`, on success
 and on error, so it can be called from any origin. `OPTIONS` on one of those
 routes answers `204` with `access-control-allow-methods: GET, OPTIONS` and
 `access-control-allow-headers: content-type, if-none-match`. `/api/healthz` and
-the two POST routes send no CORS headers and do not answer `OPTIONS`.
+the two POST routes send no CORS headers.
 
 ## Errors
 
-Errors are JSON with a stable machine-readable code and the request id:
+Read routes answer errors as JSON with a stable code and the request id:
 
 ```json
 { "error": "not_found", "requestId": "abc123" }

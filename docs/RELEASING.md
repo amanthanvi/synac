@@ -8,15 +8,15 @@ never reports a successful content deployment. Vercel builds the web app from
 `main` independently.
 
 The revalidate step is the last one. It sends `POST` to
-`$NEXT_PUBLIC_SITE_URL/api/v1/internal/revalidate` with an
+`/api/v1/internal/revalidate` on `https://synac.app`, or on the host in the
+`SYNAC_SITE_URL` repository variable when that is set, with an
 `Authorization: Bearer $SYNAC_REVALIDATE_SECRET` header and the body
 `{"tags":["content"]}`. Pages read through a tagged server-side data cache, so
 without this call a merged content change stays invisible until the cache
 entry expires on its own. A failed revalidate call leaves stale pages, not
 wrong pages, because the pages and the API read the same active generation.
 
-There is no manual deploy trigger. `workflow_dispatch` was removed from the
-`Deploy` workflow. To force a redeploy, push to `main`:
+There is no manual deploy trigger. To force a redeploy, push to `main`:
 
 ```sh
 git commit --allow-empty -m "chore: redeploy"
@@ -87,8 +87,8 @@ Vercel environment variables (see `.env.example`):
 - `NEXT_PUBLIC_CONVEX_URL` points at the production Convex deployment.
 - `NEXT_PUBLIC_SITE_URL` is `https://synac.app` in production.
 - `SYNAC_CONVEX_SERVICE_KEY` matches the value set on the Convex deployment.
-- `SYNAC_RATE_LIMIT_SALT` is required in production. The server refuses to
-  start without it; there is no development fallback value.
+- `SYNAC_RATE_LIMIT_SALT` is required in production. Without it every
+  `/api/v1` read answers `500` and `/search` runs without a rate limit.
 - `SYNAC_REVALIDATE_SECRET` matches the GitHub repository secret of the same
   name.
 
@@ -108,7 +108,7 @@ and the deploy fails after a successful build.
 
 1. Confirm CI is green on `main`.
 2. Update `CHANGELOG.md`, which is canonical, and mirror the entry in
-   `apps/web/src/changelog.ts`.
+   `apps/web/src/lib/changelog.ts`.
 3. Bump `version` in the root `package.json` and in every workspace
    `package.json`.
 4. Bump `version` in `CITATION.cff` to the same number.

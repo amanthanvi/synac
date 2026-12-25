@@ -62,19 +62,8 @@ Not acceptable:
 
 ## Source requests
 
-If you want to propose a new source, open a "Source request" issue. Include:
-
-- the source URL,
-- the license or terms URL, and which license type it is,
-- what uses the license allows,
-- what attribution the license requires,
-- a contact for the source owner or maintainer,
-- any robots.txt or rate-limit restrictions on automated access,
-- why the source is valuable,
-- and how it can be accessed (HTML, PDF, CSV, API, etc.).
-
-The issue template asks for the same things. Fill it in rather than opening a
-blank issue.
+To propose a source, open a "Source request" issue. The form asks for the
+license, attribution, access, and contact details SynAc needs.
 
 ## Takedowns and corrections
 

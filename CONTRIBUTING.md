@@ -35,7 +35,7 @@ layout. The short version:
 Open surface, no prior approval needed:
 
 - `content/overrides/**`
-- `docs/**` and `README.md`
+- `docs/**` except `docs/content/`, and `README.md`
 - the public web UI under `apps/web/src/**`, except the paths listed below
 
 Protected paths, enforced by `.github/CODEOWNERS`:
@@ -46,7 +46,8 @@ Protected paths, enforced by `.github/CODEOWNERS`:
 - `apps/web/src/app/api/`, `apps/web/src/proxy.ts`
 - build and dependency configuration: `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `eslint.config.mjs`, `tsconfig.base.json`,
-  `**/vitest.config.ts`, `vercel.json`
+  `**/vitest.config.ts`, `lighthouserc.json`, `vercel.json`
+- policy and legal: `docs/content/`, `SECURITY.md`, `LICENSE`
 
 If you have an idea in a protected path, open an issue first. See
 `GOVERNANCE.md`.
@@ -65,8 +66,7 @@ Start here: `docs/contributing/local-dev.md`.
   `pnpm --filter @synac/e2e test:e2e` against a local stack. See
   `docs/contributing/local-dev.md`.
 - If behavior changes, update the docs that describe it: `README.md`,
-  `docs/**`, and `content/README.md`. `SPEC.md` and `PLAN.md` are historical
-  records; do not update them for new work.
+  `docs/**`, and `content/README.md`.
 
 ## Code style (public web)
 
