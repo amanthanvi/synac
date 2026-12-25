@@ -9,8 +9,10 @@
 // known owner, or git cannot answer, it falls back to the full gate.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 /** Changes here cannot affect a gate step. */
 const NO_CHECKS = [
@@ -103,8 +105,14 @@ function changedFiles(base) {
 
 function main(args) {
   process.chdir(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
-  const baseFlag = args.indexOf('--base');
-  const base = baseFlag >= 0 ? args[baseFlag + 1] : 'origin/main';
+  // Strict: a mistyped flag stops here instead of changing what gets checked.
+  const { base, list } = parseArgs({
+    args: args.filter((arg) => arg !== '--'),
+    options: {
+      base: { type: 'string', default: 'origin/main' },
+      list: { type: 'boolean', default: false },
+    },
+  }).values;
 
   let steps = null;
   try {
@@ -122,7 +130,7 @@ function main(args) {
 
   for (const step of steps) {
     console.log(`\n> pnpm ${step}`);
-    if (args.includes('--list')) continue;
+    if (list) continue;
     // One string through a shell, because corepack is a .cmd shim on Windows.
     // Every step is a constant from this file.
     const { status } = spawnSync(`corepack pnpm ${step}`, {
@@ -133,6 +141,10 @@ function main(args) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Node resolves symlinks for `import.meta.url` but not for `argv[1]`.
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   main(process.argv.slice(2));
 }

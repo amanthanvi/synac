@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import { plan } from './gate-changed.mjs';
+
+const SCRIPTS = import.meta.dirname;
+const run = (directory, ...args) =>
+  spawnSync(
+    process.execPath,
+    [join(directory, 'gate-changed.mjs'), '--list', ...args],
+    { encoding: 'utf8' },
+  );
 
 const has = (steps, text) => steps.some((step) => step.includes(text));
 
@@ -75,4 +86,26 @@ test('covers every step of the full gate', () => {
       everything.some((planned) => planned.split(' ').at(-1) === step),
       `gate:changed never runs ${step}`,
     );
+});
+
+test('reads the base ref in both forms and rejects an unknown flag', () => {
+  for (const args of [['--base', 'no-such-ref'], ['--base=no-such-ref']]) {
+    const { status, stdout, stderr } = run(SCRIPTS, ...args);
+    assert.equal(status, 0);
+    assert.match(stderr, /cannot compare with no-such-ref/);
+    assert.match(stdout, /> pnpm gate/);
+  }
+  assert.notEqual(run(SCRIPTS, '--bse=main').status, 0);
+});
+
+test('still runs when it is started through a symlink', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gate-changed-'));
+  try {
+    // A junction needs no extra rights on Windows. Elsewhere the type is ignored.
+    const link = join(directory, 'scripts');
+    symlinkSync(SCRIPTS, link, 'junction');
+    assert.match(run(link, '--base=no-such-ref').stdout, /> pnpm gate/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
