@@ -6,6 +6,9 @@ The website also has an in-app changelog at `/changelog`. That view is curated f
 
 ## Unreleased
 
+- Pages download less font data. The first view of a page loads 29 KB of fonts,
+  or 52 KB where it shows code, slugs, or keys, instead of 141 KB. Less common
+  characters load only on pages that show them.
 - "Try again" on the error page fetches the page again, so a page that failed
   during a short backend outage recovers without a browser reload. It shows
   when a retry is running and when the browser is offline.
