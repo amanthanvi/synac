@@ -199,6 +199,13 @@ export function createCrawler(input: {
     return new Promise((resolve) => setTimeout(resolve, wait));
   };
 
+  /** Stops every page of a host at once, including pages waiting for a turn. */
+  const assertNotRefusing = (hostname: string) => {
+    const failures = failuresByHost.get(hostname) ?? 0;
+    if (failures >= MAX_FAILURES_IN_A_ROW)
+      throw new Error(`${hostname} failed ${failures} pages in a row`);
+  };
+
   return {
     async fetch(options) {
       const url = new URL(options.url);
@@ -216,6 +223,7 @@ export function createCrawler(input: {
       const delayMs = Math.max(minDelayMs, rules.crawlDelayMs ?? 0);
       for (let attempt = 0; ; attempt += 1) {
         await reserveStart(url.hostname, delayMs);
+        assertNotRefusing(url.hostname);
         let response: SafeFetchResult | undefined;
         let error: unknown;
         try {
@@ -226,7 +234,9 @@ export function createCrawler(input: {
 
         const reason = response
           ? `HTTP ${response.status}`
-          : (error as Error).message;
+          : error instanceof Error
+            ? error.message
+            : String(error);
         const retryDelayMs = retryDelaysMs[attempt];
         const temporary = response
           ? TRANSIENT_STATUSES.has(response.status)
@@ -243,12 +253,12 @@ export function createCrawler(input: {
           failuresByHost.delete(url.hostname);
           return response;
         }
-        const failures = (failuresByHost.get(url.hostname) ?? 0) + 1;
-        failuresByHost.set(url.hostname, failures);
-        if (failures >= MAX_FAILURES_IN_A_ROW)
-          throw new Error(
-            `${url.hostname} failed ${failures} pages in a row, last ${options.url}: ${reason}`,
-          );
+        console.warn(`[crawl] failed ${options.url}: ${reason}`);
+        failuresByHost.set(
+          url.hostname,
+          (failuresByHost.get(url.hostname) ?? 0) + 1,
+        );
+        assertNotRefusing(url.hostname);
         if (response) return response;
         throw error;
       }

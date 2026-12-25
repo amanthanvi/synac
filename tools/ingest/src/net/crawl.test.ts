@@ -304,31 +304,36 @@ describe('createCrawler', () => {
       expect(starts).toHaveLength(3);
     });
 
-    it('ends the crawl after ten failed pages in a row', async () => {
-      const statuses = [
-        ...Array.from({ length: 9 }, () => 403),
-        200,
-        ...Array.from({ length: 10 }, () => 403),
-      ];
-      const fetchImpl = vi.fn((options: SafeFetchOptions) =>
-        Promise.resolve(
-          options.url.endsWith('/robots.txt')
-            ? response(options.url, '', 404)
-            : response(options.url, '', statuses.shift()),
-        ),
-      );
+    it('ends the crawl for every worker after ten failed pages in a row', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      // Nine failures, a good page that resets the count, then only failures.
+      const statuses = [...Array.from({ length: 9 }, () => 403), 200];
+      let requests = 0;
       const crawler = createCrawler({
         userAgent: 'test',
-        fetchImpl,
-        minDelayMs: 0,
+        minDelayMs: 1000,
+        fetchImpl: (options) => {
+          if (options.url.endsWith('/robots.txt'))
+            return Promise.resolve(response(options.url, '', 404));
+          requests += 1;
+          return Promise.resolve(
+            response(options.url, '', statuses.shift() ?? 403),
+          );
+        },
       });
-      const next = () => crawler.fetch({ ...PAGE_OPTIONS, url: PAGE_URL });
+      const worker = async () => {
+        for (;;) await crawler.fetch({ ...PAGE_OPTIONS, url: PAGE_URL });
+      };
+      const workers = Promise.allSettled(Array.from({ length: 8 }, worker));
+      await vi.advanceTimersByTimeAsync(60_000);
 
-      // Nine failures, then a good page that resets the count, then nine more.
-      for (let page = 0; page < 19; page += 1) await next();
-      await expect(next()).rejects.toThrow(
-        'example.gov failed 10 pages in a row',
-      );
+      for (const result of await workers)
+        expect(result).toMatchObject({
+          reason: { message: 'example.gov failed 10 pages in a row' },
+        });
+      expect(requests).toBe(20);
     });
 
     it('does not retry a 404', async () => {
