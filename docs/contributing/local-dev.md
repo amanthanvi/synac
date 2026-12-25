@@ -54,24 +54,11 @@ backend that the Convex CLI downloads and runs for you.
 
 ## Verification gate
 
-`pnpm gate` runs these steps in order:
-
-1. `pnpm lint`
-2. `pnpm lint:convex`
-3. `pnpm format`
-4. `pnpm typecheck`
-5. `pnpm typecheck:convex`
-6. `pnpm test`
-7. `pnpm tagging:check`
-8. `pnpm content:check`
-9. `pnpm content:history`
-10. `pnpm build`
-
-CI runs the same list, so a green local gate means a green CI. Run the gate
-before you push, not after CI tells you.
-
-`pnpm gate` does not run the end-to-end suite. The `Quality` workflow runs
-that.
+`pnpm gate` runs the steps in the `gate` script of `package.json`. Run it before
+you push. CI runs the same steps, but lints with `pnpm lint:strict`, which fails
+on any warning, and first deploys the Convex functions to a throwaway local
+backend. Other workflows run the end-to-end suite, Lighthouse, the link check,
+and the security scans.
 
 ## End-to-end tests
 
@@ -84,45 +71,18 @@ npx playwright install --with-deps chromium
 
 Then bring the stack up, each step in order:
 
-1. Start the local backend and leave it running:
+1. Follow Setup steps 1 to 4 and leave the backend running.
+2. Build and serve the web app:
 
    ```sh
-   CONVEX_AGENT_MODE=anonymous npx convex dev
+   export NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210
+   export SYNAC_CONVEX_SERVICE_KEY=local-dev
+   export SYNAC_RATE_LIMIT_SALT=local-dev
+   export NEXT_PUBLIC_SITE_URL=http://localhost:3000
+   pnpm --filter @synac/web build && pnpm --filter @synac/web start
    ```
 
-2. Set the service key on the local deployment:
-
-   ```sh
-   npx convex env set SYNAC_CONVEX_SERVICE_KEY local-dev
-   ```
-
-3. Seed it from the repo content:
-
-   ```sh
-   pnpm --filter @synac/content-tools sync
-   ```
-
-4. Build the web app:
-
-   ```sh
-   NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210 \
-   SYNAC_CONVEX_SERVICE_KEY=local-dev \
-   SYNAC_RATE_LIMIT_SALT=local-dev \
-   NEXT_PUBLIC_SITE_URL=http://localhost:3000 \
-   pnpm --filter @synac/web build
-   ```
-
-5. Serve the build:
-
-   ```sh
-   NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210 \
-   SYNAC_CONVEX_SERVICE_KEY=local-dev \
-   SYNAC_RATE_LIMIT_SALT=local-dev \
-   NEXT_PUBLIC_SITE_URL=http://localhost:3000 \
-   pnpm --filter @synac/web start
-   ```
-
-6. Run the suite against it:
+3. Run the suite against it, in another terminal:
 
    ```sh
    E2E_BASE_URL=http://localhost:3000 pnpm --filter @synac/e2e test:e2e

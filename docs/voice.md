@@ -19,6 +19,9 @@ SynAc is a reference product. Writing should feel like it was written by a caref
 - Put the “why” first, then the “how”.
 - Prefer “Do X” over “You should do X”.
 - When something is out of scope, say so explicitly and link to where decisions are made.
+- Link to the source of truth instead of repeating it.
+- Keep docs short. If a file gets long, split it.
+- Add a screenshot only when it helps. Crop it, keep it legible, save it as PNG in `docs/assets/`, and link it with a path relative to the file.
 
 ## UX + UI text
 

@@ -19,15 +19,7 @@ If you are unsure whether something fits, start with an issue.
 
 Please open an issue (and wait for maintainer approval) before starting work that touches:
 
-- `content/sources`
-- `content/generated`
-- `content/tags.json`
-- `content/tag-assignments.json`
-- `convex/`
-- `tools/`
-- `.github/workflows/`
-- `apps/web/src/app/api/`
-- `apps/web/src/proxy.ts`
+- Any path in `.github/CODEOWNERS`
 - Security posture, rate limiting, or provenance rendering rules
 - Content licensing and attribution policy
 - CI, release, or deployment automation changes
