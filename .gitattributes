@@ -1,1 +1,5 @@
+# Check every text file out with LF, on Windows too. Prettier checks for LF, so
+# a CRLF checkout (`core.autocrlf=true`) fails `pnpm format` on every file.
+* text=auto eol=lf
+
 experiments/tagging/** text eol=lf
