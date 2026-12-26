@@ -560,6 +560,12 @@ describe('nist entries survive a bad crawl', () => {
         trustZone: { status: 503, body: 'Unavailable' },
       }),
     ).rejects.toThrow(/no page could be read/);
+    await expect(
+      run(null, {
+        listed: ['trust_zone'],
+        trustZone: { status: 304, body: '' },
+      }),
+    ).rejects.toThrow(/no page could be read/);
   });
 
   it('fails when the index lists no terms', async () => {
