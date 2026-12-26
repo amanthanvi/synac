@@ -4,6 +4,7 @@ import type { Doc } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { stablePayloadHash } from './lib/contentGeneration';
+import { buildBrowseListStep, hasBrowseLists } from './lib/browseLists';
 import {
   appendSlugs,
   finishSlugLists,
@@ -241,6 +242,8 @@ export const begin = internalMutation({
     if (existing?.contentVersion === args.syncVersion && !existing.pending) {
       if (!(await hasSlugLists(ctx, args.syncVersion)))
         await scheduleSlugLists(ctx, args.syncVersion);
+      if (!(await hasBrowseLists(ctx, args.syncVersion)))
+        await scheduleBrowseLists(ctx, args.syncVersion, 0);
       return {
         alreadyCurrent: true,
         nextBatchOrdinal: args.batchHashes.length,
@@ -695,6 +698,8 @@ const PRUNE_TABLES = [
   'tagRedirects',
   'slugLists',
   'slugChunks',
+  'browseChunks',
+  'browseLists',
 ] as const;
 
 const PRUNE_BATCH = 200;
@@ -749,6 +754,7 @@ export const commit = internalMutation({
       pending.expectedCounts.entries,
     );
     if (!listed) await scheduleSlugLists(ctx, args.syncVersion);
+    await scheduleBrowseLists(ctx, args.syncVersion, 0);
     if (needsPrune) {
       await ctx.scheduler.runAfter(0, internal.sync.pruneBatch, {
         syncVersion: args.syncVersion,
@@ -784,6 +790,33 @@ export const rebuildSlugLists = internalMutation({
     );
     if (step === 'more') await scheduleSlugLists(ctx, args.syncVersion);
     return { ready: step === 'done' };
+  },
+});
+
+async function scheduleBrowseLists(
+  ctx: MutationCtx,
+  syncVersion: string,
+  step: number,
+): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.sync.buildBrowseLists, {
+    syncVersion,
+    step,
+  });
+}
+
+/**
+ * Sorts one browse letter of the active generation per step. This runs after
+ * the commit, because a letter can only be sorted once all of its entries are
+ * stored. Until a letter has its list, readers scan its entries.
+ */
+export const buildBrowseLists = internalMutation({
+  args: { syncVersion: v.string(), step: v.number() },
+  handler: async (ctx, args) => {
+    const meta = await contentMeta(ctx);
+    if (meta?.contentVersion !== args.syncVersion) return null;
+    if (await buildBrowseListStep(ctx, args.syncVersion, args.step))
+      await scheduleBrowseLists(ctx, args.syncVersion, args.step + 1);
+    return null;
   },
 });
 
@@ -892,7 +925,9 @@ export const status = internalQuery({
       ...meta,
       /** `false` while readers of the active content use the slow route. */
       listsReady:
-        !meta.contentVersion || (await hasSlugLists(ctx, meta.contentVersion)),
+        !meta.contentVersion ||
+        ((await hasSlugLists(ctx, meta.contentVersion)) &&
+          (await hasBrowseLists(ctx, meta.contentVersion))),
     };
   },
 });
