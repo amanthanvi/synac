@@ -140,7 +140,7 @@ Contrast intent: WCAG AA — 4.5:1 floors for text in both themes (commitment re
 
 ## Typography
 
-**Everything:** Geist Sans. **Mono:** Geist Mono — only code, slugs, URLs, `kbd`, error digests (`--font-mono`; both self-hosted via `geist/font` variables on `<html>` in `src/app/layout.tsx`). No serif, no display face, no monospace-as-costume.
+**Everything:** Geist Sans. **Mono:** Geist Mono — only code, slugs, URLs, `kbd`, error digests (`--font-mono`; both self-hosted from `src/fonts`, with variables set on `<html>` in `src/app/layout.tsx`). No serif, no display face, no monospace-as-costume.
 
 Fixed-rem scale, ~1.2 ratio, each size paired with a line-height token: `--text-xs` 12px (fine print, kbd) · `--text-sm` 13px (meta, labels) · `--text-ui` 14px (controls, nav) · `--text-body` 16px/1.7 (prose) · `--text-lg` 18px (ledes, row titles) · `--text-xl` 20px (h3/sense headings) · `--text-2xl` 24px (h2) · `--text-3xl` 30px (page titles) · `--text-4xl` 38px (headwords). Weights 400/500/600 only; headings get `--tracking-tight` (-0.015em). Reading measure `--measure: 70ch` caps all prose, summaries, and ledes.
 

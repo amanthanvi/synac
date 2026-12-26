@@ -43,6 +43,8 @@ backend that the Convex CLI downloads and runs for you.
 
 ## Everyday commands
 
+- `pnpm gate:changed` runs only the gate steps whose inputs changed since
+  `origin/main`. Use it while you iterate.
 - `pnpm gate` runs the full verification gate. Run it before every PR.
 - `pnpm content:check` validates and compiles `content/` only.
 - `pnpm test:convex` runs the backend test suite with convex-test. No running
@@ -128,8 +130,17 @@ Then bring the stack up, each step in order:
 
 The suite is Playwright plus axe, chromium only.
 
+`errorRetry.spec.ts` starts its own server from the build in step 4, on a free
+port, and fails that server's backend calls. Run it on the machine that built
+the app.
+
 ## Editing content
 
 See `content/README.md` and the "Contributing content" section of
 `CONTRIBUTING.md`. After editing content, re-run the sync (step 4) to see it
 locally.
+
+The local sync does not drop the web app's content cache, which lasts a day. If
+a page still shows old or empty content after a sync, stop the web app, delete
+`apps/web/.next`, and start it again. Build again first if you serve a
+production build.

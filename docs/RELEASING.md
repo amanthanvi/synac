@@ -13,9 +13,12 @@ The revalidate step is the last one. It sends `POST` to
 `$NEXT_PUBLIC_SITE_URL/api/v1/internal/revalidate` with an
 `Authorization: Bearer $SYNAC_REVALIDATE_SECRET` header and the body
 `{"tags":["content"]}`. Pages read through a tagged server-side data cache, so
-without this call a merged content change stays invisible until the cache
-entry expires on its own. A failed revalidate call leaves stale pages, not
-wrong pages, because the pages and the API read the same active generation.
+without this call a merged content change can stay invisible for up to a day,
+until the cache entry expires on its own. The step retries up to five times when
+the site is unreachable or answers with a server error. It also runs when the
+sync step fails, because a sync can fail after it activates the new generation.
+If the step still fails, re-run the failed job, unless a newer run has finished
+since: a re-run deploys its own older commit.
 
 There is no manual deploy trigger. `workflow_dispatch` was removed from the
 `Deploy` workflow. To force a redeploy, push to `main`:

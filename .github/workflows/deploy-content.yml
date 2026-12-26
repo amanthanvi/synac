@@ -47,13 +47,20 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
 
       - name: Sync content into Convex
+        id: sync
+        # Below the job's limit: a job that runs out of time counts as cancelled,
+        # and then the step below would not run.
+        timeout-minutes: 20
         run: pnpm --filter @synac/content-tools sync -- --prod
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
 
       # Pages read through a tagged server-side data cache. Without this call
-      # the new generation stays invisible until the cache entries expire.
+      # the new generation can stay invisible for a day, until the cache entries
+      # expire. A sync can fail after it activates the new generation, so this
+      # also runs after a failed sync. An extra drop only costs a refresh.
       - name: Revalidate cached pages
+        if: ${{ !cancelled() && steps.sync.outcome != 'skipped' }}
         env:
           SITE_URL: ${{ vars.SYNAC_SITE_URL || 'https://synac.app' }}
           REVALIDATE_SECRET: ${{ secrets.SYNAC_REVALIDATE_SECRET }}
@@ -62,7 +69,8 @@ jobs:
             echo "SYNAC_REVALIDATE_SECRET is not set; cached pages will go stale."
             exit 1
           fi
-          status=$(curl -sS -o revalidate.json -w '%{http_code}' \
+          status=$(curl -sS --retry 5 --retry-all-errors --max-time 30 \
+            -o revalidate.json -w '%{http_code}' \
             -X POST "$SITE_URL/api/v1/internal/revalidate" \
             -H "Authorization: Bearer $REVALIDATE_SECRET" \
             -H 'Content-Type: application/json' \

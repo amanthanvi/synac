@@ -33,11 +33,21 @@ Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (pro
 ## Golden commands
 
 - Full verification gate: `pnpm gate`. It runs, in order: `lint`, `lint:convex`, `format`, `typecheck`, `typecheck:convex`, `test`, `tagging:check`, `content:check`, `content:history`, `build`.
+- While iterating: `pnpm gate:changed`. It runs only the gate steps whose inputs changed since `origin/main`; `--list` prints the plan. Run `pnpm gate` once, on the final head.
 - End-to-end suite: `pnpm --filter @synac/e2e test:e2e`. It needs a running local stack and is not part of `pnpm gate`.
 - Content validation: `pnpm content:check`
 - Convex tests: `pnpm test:convex`
 - Local backend: `CONVEX_AGENT_MODE=anonymous npx convex dev`, then `pnpm --filter @synac/content-tools sync`
 - Regenerate a bundle: `pnpm ingest -- --source rfc4949`
+
+## Sharing the machine
+
+Several agents usually work in parallel worktrees on one PC, so every local job slows the others and skews their timings.
+
+- Pick the cheapest check that can fail for your change: one test file, then the package, then `pnpm gate:changed`.
+- `pnpm test:convex` needs no backend. Start `convex dev` or build the web app only when a check has to load real pages. Each local backend holds 0.4 to 1 GB of memory until it stops.
+- Before you finish, stop the backend, web server, and watchers you started, by the PID you recorded. Leave everyone else's running.
+- Wait for a long job once, with a long timeout, and write its progress to a file.
 
 ## Cloud Agent notes
 
