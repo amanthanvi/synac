@@ -104,3 +104,24 @@ export function finalizeBundle(input: {
 
   return bundle;
 }
+
+/** List fields the bundle schema fills in as `[]` when a file leaves them out. */
+const DEFAULTED_LISTS = new Set([
+  'aliases',
+  'examples',
+  'relationships',
+  'tags',
+]);
+
+/** The file form of a bundle. Leaves out empty lists, which most entries have. */
+export function serializeBundle(bundle: BundleFile): string {
+  const json = JSON.stringify(
+    bundle,
+    (key, value: unknown) =>
+      DEFAULTED_LISTS.has(key) && Array.isArray(value) && value.length === 0
+        ? undefined
+        : value,
+    2,
+  );
+  return `${json}\n`;
+}

@@ -42,67 +42,55 @@
       "entryType": "TERM",
       "slug": "buffer-overflow",
       "title": "Buffer Overflow",
-      "aliases": [],
-      "tags": [],
       "summaryMd": "A buffer overflow condition exists when a program attempts to put more data in a buffer than it can hold or when a program attempts to put data in a memory area past a buffer. In this case, a buffer is a sequential section of memory allocated to contain anything from a character string to an array of integers. Writing outside the bounds of a block of allocated memory can corrupt data, crash the program, or cause the execution of malicious code.",
       "updatedAt": "2026-08-02",
       "senses": [
         {
           "key": "buffer-overflow",
           "definitionMd": "A buffer overflow condition exists when a program attempts to put more data in a buffer than it can hold or when a program attempts to put data in a memory area past a buffer. In this case, a buffer is a sequential section of memory allocated to contain anything from a character string to an array of integers. Writing outside the bounds of a block of allocated memory can corrupt data, crash the program, or cause the execution of malicious code.",
-          "examples": [],
           "citation": {
             "documentKey": "vuln-buffer-overflow",
             "citationText": "OWASP Community Pages, \"Buffer Overflow\"",
             "locator": "#overview"
           }
         }
-      ],
-      "relationships": []
+      ]
     },
     {
       "entryType": "TERM",
       "slug": "covert-storage-channel",
       "title": "Covert storage channel",
-      "aliases": [],
-      "tags": [],
       "summaryMd": "The existence of a covert storage channel in a communications channel may release information which can be of significant use to attackers.",
       "updatedAt": "2026-08-02",
       "senses": [
         {
           "key": "covert-storage-channel",
           "definitionMd": "The existence of a covert storage channel in a communications channel may release information which can be of significant use to attackers.",
-          "examples": [],
           "citation": {
             "documentKey": "vuln-covert-storage-channel",
             "citationText": "OWASP Community Pages, \"Covert storage channel\"",
             "locator": "#overview"
           }
         }
-      ],
-      "relationships": []
+      ]
     },
     {
       "entryType": "TERM",
       "slug": "improper-pointer-subtraction",
       "title": "Improper pointer subtraction",
-      "aliases": [],
-      "tags": [],
       "summaryMd": "The subtraction of one pointer from another in order to determine size is dependant on the assumption that both pointers exist in the same memory chunk.",
       "updatedAt": "2026-08-02",
       "senses": [
         {
           "key": "improper-pointer-subtraction",
           "definitionMd": "The subtraction of one pointer from another in order to determine size is dependant on the assumption that both pointers exist in the same memory chunk.",
-          "examples": [],
           "citation": {
             "documentKey": "vuln-improper-pointer-subtraction",
             "citationText": "OWASP Community Pages, \"Improper pointer subtraction\"",
             "locator": "#overview"
           }
         }
-      ],
-      "relationships": []
+      ]
     }
   ]
 }
