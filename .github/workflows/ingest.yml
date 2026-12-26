@@ -63,9 +63,14 @@ jobs:
             sources=$(pnpm --silent --filter @synac/ingest-tools ingest -- --list)
           fi
           echo "Sources: $sources"
-          echo "sources=$sources" >> "$GITHUB_OUTPUT"
+          # NIST is too long for one job, so it has its own.
+          {
+            echo "sources=$(jq -c '. - ["nist-csrc-glossary"]' <<< "$sources")"
+            echo "nist=$(jq 'index("nist-csrc-glossary") != null' <<< "$sources")"
+          } >> "$GITHUB_OUTPUT"
     outputs:
       sources: ${{ steps.list.outputs.sources }}
+      nist: ${{ steps.list.outputs.nist }}
 
   # One job per source, so a slow or broken source cannot take the others
   # down with it. Sources live on distinct hosts (a test in tools/ingest
@@ -75,10 +80,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.sources != '[]'
     runs-on: ubuntu-latest
-    # MITRE, NICCS, OWASP and RFC 4949 take about a minute each. NIST asks for
-    # 10 seconds between requests (Crawl-delay in its robots.txt), so crawling
-    # its ~10,000 pages takes about 28 hours and cannot finish in any job. It
-    # stops here without a diff, and the other sources still publish.
+    # Each of these sources takes about a minute.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -136,12 +138,104 @@ jobs:
           # A re-run keeps the first attempt's artifacts.
           overwrite: true
 
+  # NIST asks for 10 seconds between requests, so its ~5,000 pages take about 14
+  # hours and GitHub stops a job at 6. The parts run one at a time and hand over
+  # finished pages through the cache. The part that fetches the last page writes
+  # the bundle, and any part after it has nothing to do.
+  crawl-nist:
+    name: Crawl NIST (part ${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.nist == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The newest match wins: the part before this one, or a crawl that an
+      # earlier run did not finish.
+      - name: Restore finished pages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: nist-crawl.jsonl
+          key: nist-crawl-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
+          restore-keys: nist-crawl-
+
+      - name: Crawl
+        run: |
+          # Leave a full interval after any preceding job's final request.
+          sleep 10
+          pnpm --filter @synac/ingest-tools ingest -- \
+            --source nist-csrc-glossary --minutes 285 \
+            --progress "$GITHUB_WORKSPACE/nist-crawl.jsonl"
+
+      - name: Save finished pages
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: nist-crawl.jsonl
+          key: nist-crawl-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
+
+      - name: Capture the bundle diff
+        id: diff
+        run: |
+          if git diff --quiet -- content/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff -- content/ > nist-csrc-glossary.patch
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Kept even when validation fails, so 14 hours of crawling are not lost.
+      - name: Upload the crawled bundle
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nist-crawl-result
+          path: nist-csrc-glossary.patch
+          retention-days: 14
+          overwrite: true
+
+      - name: Validate content
+        if: steps.diff.outputs.changed == 'true'
+        run: pnpm content:check
+
+      - name: Upload the bundle diff
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-patch-nist-csrc-glossary
+          path: nist-csrc-glossary.patch
+          retention-days: 3
+          overwrite: true
+
   # Runs after every source job finishes, whether it passed or not, and folds
   # the sources that produced a validated diff into one patch.
   combine:
     name: Combine bundle diffs
-    needs: [plan, regenerate]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.sources != '[]' }}
+    needs: [plan, regenerate, crawl-nist]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.sources != '[]' || needs.plan.outputs.nist == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

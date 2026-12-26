@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+
+import { zipOf } from '../adapters/__fixtures__/nistSite.js';
+import { unzipSingleFile } from './zip.js';
+
+describe('unzipSingleFile', () => {
+  it('returns the unpacked file', () => {
+    expect(unzipSingleFile(zipOf('hello hello'), 100).toString()).toBe(
+      'hello hello',
+    );
+  });
+
+  it('rejects a page, a damaged file and an oversized file', () => {
+    expect(() => unzipSingleFile(Buffer.from('<html>'), 100)).toThrow(
+      'Not a ZIP archive',
+    );
+    const damaged = zipOf('hello hello');
+    damaged.writeUInt32LE(1, damaged.length - 22 - 47 + 16);
+    expect(() => unzipSingleFile(damaged, 100)).toThrow('checksum mismatch');
+    expect(() => unzipSingleFile(zipOf('a'.repeat(101)), 100)).toThrow();
+  });
+});

@@ -13,9 +13,15 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   earlier attempt when its source then fails.
 - After merging a fix, start a new run with `source` left empty. A re-run uses
   the old commit.
-- `Regenerate nist-csrc-glossary` runs out of time every week. NIST asks for 10
-  seconds between requests, which is about 28 hours of crawling. The other
-  sources are not affected.
+- NIST asks for 10 seconds between requests, so its crawl takes about 14 hours.
+  The four `Crawl NIST` jobs run one at a time. The export identifies pages
+  without definitions. Only live pages supply text.
+- `paused after <n> of <m> term pages` means the next job resumes the crawl.
+  If all four jobs pause, start another run with source `nist-csrc-glossary`
+  within a week. Resuming requires a saved Actions cache. If that cache was
+  evicted, the crawler starts over without changing the existing bundle.
+- The `nist-crawl-result` artifact holds the finished NIST diff for 14 days,
+  even when `content:check` rejects it.
 - A failing adapter prints a failure line naming the source slug and the error
   in the "Regenerate bundle" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
@@ -33,10 +39,9 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   `tools/ingest/src/bundle.ts`.
 - `[crawl] retry` lines are NIST pages that timed out, lost their connection, or
   answered 429, 500, 502, 503 or 504. The crawler tries a page three times. After
-  a third timeout or dropped connection the run fails. After a third error status
-  on a term page, that page's entry stays as it was.
-- `failed 10 pages in a row` means NIST is down or refusing the crawler. The run
-  stops and nothing is written.
+  a third transient failure on a term page, its entry stays as it was.
+- `failed 10 pages in a row` means NIST is down or refusing the crawler. The job
+  stops without replacing the bundle. The next job can reuse any saved pages.
 - If `pnpm content:check` reports `is stale`, `corpus hash`,
   `unknown or suppressed entry` or `is not a live entry`, the source changed
   its entries and needs a new tagging run. See [Releasing](../RELEASING.md).
