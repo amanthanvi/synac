@@ -17,7 +17,7 @@ Follow `docs/voice.md`.
 
 - Repo front door: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`
 - Project docs: `docs/**`
-- Product/spec: `SPEC.md` (source of truth for intended behavior)
+- Product: `apps/web/PRODUCT.md`
 - Execution tracker: `PLAN.md` (implementation tracker)
 
 ## Screenshots in docs
