@@ -233,7 +233,8 @@ Time passing alone is not a trigger. Do not run weekly/monthly re-labeling, and 
 
 The repository now contains a reproducible 110-case public-anchor fixture and
 all ten requested agentic configurations. The first fixture generation was
-invalidated and preserved after the models exposed two taxonomy contradictions:
+invalidated after the models exposed two taxonomy contradictions. Its raw files
+are in Git history at commit `58deafee7`:
 
 - `command-and-control` is a non-cyber military definition in the compiled
   corpus, so it cannot be a positive Threats and adversary behavior anchor; and
