@@ -38,8 +38,8 @@ export function documentValidators(
 }
 
 /**
- * True when a page says it no longer exists. Any other failure may pass, so it
- * never removes an entry.
+ * True when a page says it no longer exists. That removes its entry only when
+ * the index has dropped the page too. Any other failure never removes one.
  */
 export function isGone(status: number): boolean {
   return status === 404 || status === 410;
