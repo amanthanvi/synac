@@ -179,6 +179,27 @@ describe('a crawl split across jobs', () => {
     expect(readFileSync(file, 'utf8')).toBe(original);
   });
 
+  it('validates each page before saving it and again when resuming', async () => {
+    const progress = run('1');
+    const { fetch } = site({ listed: ['term_10'] });
+    const invalid = 'invalid\r\nvalidator';
+    const badPage = crawl({
+      progress,
+      fetch: async (options) => {
+        const response = await fetch(options);
+        return options.url.includes('/term/')
+          ? { ...response, etag: invalid }
+          : response;
+      },
+    });
+    await expect(badPage).rejects.toThrow(/invalid checkpoint page/i);
+    expect(readFileSync(file, 'utf8')).not.toContain('validator');
+    appendFileSync(file, '\n{"page":{"url":"not a term"}}\n');
+    await expect(crawl({ fetch, progress })).rejects.toThrow(
+      /invalid checkpoint page/i,
+    );
+  });
+
   it('does nothing more in a run that finished, and starts over in the next', async () => {
     await crawl({ fetch: site().fetch, progress: run('1') });
 

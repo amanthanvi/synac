@@ -1,4 +1,5 @@
 import { normalizeTitle, slugify } from '@synac/content-tools';
+import { z } from 'zod';
 
 import {
   classifyEntryType,
@@ -6,9 +7,9 @@ import {
   isInitialismOf,
 } from '../classify.js';
 import { createCrawler, isTransientFetchError } from '../net/crawl.js';
-import { safeFetch, type SafeFetchResult } from '../net/safeFetch.js';
+import { safeFetch } from '../net/safeFetch.js';
 import { unzipSingleFile } from '../net/zip.js';
-import { CrawlPaused, openProgress } from '../progress.js';
+import { CrawlPaused, withProgress, type Progress } from '../progress.js';
 import {
   extractAllByIdPrefix,
   extractFirstById,
@@ -46,29 +47,44 @@ const EXPORT_PATH = '/csrc/media/glossary/glossary-export.zip';
 const EXPORT_MAX_BYTES = 20 * 1024 * 1024;
 const EXPORT_MAX_JSON_BYTES = 200 * 1024 * 1024;
 
-export type ParsedNistSense = {
+const senseSchema = z.strictObject({
   /** N from `term-def-text-N`; used for the sense key and locator. */
-  index: number;
-  definitionMd: string;
-  label: string | null;
-  locator: string;
-  citationText: string;
-};
+  index: z.int().nonnegative(),
+  definitionMd: z.string().min(1),
+  label: z.string().nullable(),
+  locator: z.string().regex(/^#term-def-text-\d+$/),
+  citationText: z.string(),
+});
+export type ParsedNistSense = z.infer<typeof senseSchema>;
 
-export type ParsedNistTerm = {
-  title: string;
-  entryType: 'TERM' | 'ACRONYM';
-  senses: ParsedNistSense[];
-  aliases: string[];
+const termSchema = z.strictObject({
+  title: z.string().min(1),
+  entryType: z.enum(['TERM', 'ACRONYM']),
+  senses: z.array(senseSchema).min(1).max(MAX_SENSES),
+  aliases: z.array(z.string()).max(MAX_ALIASES),
   /** Term slugs linked from the abbreviation block that are not real short forms. */
-  seeAlso: string[];
-};
+  seeAlso: z.array(z.string()).max(MAX_RELATIONSHIPS),
+});
+export type ParsedNistTerm = z.infer<typeof termSchema>;
 
-/** What the crawl keeps of a term page once it is parsed. */
-type NistPage = Pick<
-  SafeFetchResult,
-  'url' | 'status' | 'contentType' | 'sha256' | 'etag' | 'lastModified'
-> & { fetchedAt: string; parsed: ParsedNistTerm | null };
+/** Only parsed term data and bounded HTTP metadata belong in a checkpoint. */
+const field = z
+  .string()
+  .max(8192)
+  .regex(/^[^\r\n]*$/);
+const checkpointPage = z.strictObject({
+  url: field.startsWith(TERM_URL_BASE + TERM_PATH_PREFIX),
+  status: z.union([z.literal(200), z.literal(304)]),
+  contentType: field,
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  etag: field.nullable(),
+  lastModified: field.nullable(),
+  fetchedAt: z.iso.datetime(),
+  parsed: termSchema.nullable(),
+});
+type NistPage = Omit<z.infer<typeof checkpointPage>, 'status'> & {
+  status: number;
+};
 
 type RawVariant = { text: string; href: string | null };
 
@@ -238,9 +254,19 @@ export function termsWithoutDefinition(archive: Buffer): Set<string> {
 export async function runNistGlossary(
   ctx: AdapterContext,
 ): Promise<BundleFile> {
-  const progress =
-    ctx.progress &&
-    openProgress<NistPage>(ctx.progress, ADAPTER_VERSION, ctx.now);
+  return withProgress<NistPage, BundleFile>(
+    ctx.progress,
+    ADAPTER_VERSION,
+    ctx.now,
+    checkpointPage,
+    (progress) => crawlGlossary(ctx, progress),
+  );
+}
+
+async function crawlGlossary(
+  ctx: AdapterContext,
+  progress?: Progress<NistPage>,
+): Promise<BundleFile> {
   if (progress?.finished)
     throw new CrawlPaused('this run already finished the crawl');
 

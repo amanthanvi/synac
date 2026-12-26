@@ -1,86 +1,127 @@
 import {
-  appendFileSync,
-  existsSync,
+  closeSync,
+  constants,
+  fstatSync,
+  ftruncateSync,
+  openSync,
   readFileSync,
-  writeFileSync,
+  writeSync,
 } from 'node:fs';
 
-/** Older pages are fetched again instead of being mixed into a new crawl. */
+import { z } from 'zod';
+
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
-/** Ends a crawl without a bundle. Nothing went wrong and nothing changes. */
+/** A planned stop leaves the previous bundle intact. */
 export class CrawlPaused extends Error {}
 
 export type ProgressFile = { path: string; runId: string; attempt?: string };
 
-type Line<Page> =
-  | { version: string; startedAt: string }
-  | { page: Page }
-  | { finishedBy: string; attempt?: string };
+export type Progress<Page> = {
+  pages: Map<string, Page>;
+  finished: boolean;
+  add(page: Page): void;
+  finish(): void;
+};
+
+const header = z.strictObject({
+  version: z.string(),
+  startedAt: z.iso.datetime(),
+});
+const completion = z.strictObject({
+  finishedBy: z.string(),
+  attempt: z.string().optional(),
+});
+
+/** Ignore a torn append. A complete record must still pass its schema. */
+function records(saved: string): unknown[] {
+  const lines: unknown[] = [];
+  for (const line of saved.split('\n')) {
+    if (!line) continue;
+    try {
+      lines.push(JSON.parse(line));
+    } catch {
+      // The process may have stopped mid-record before the next job resumed.
+    }
+  }
+  return lines;
+}
 
 /**
- * Finished pages of a crawl that is too long for one job. Each page is appended
- * as it arrives, so a job that stops or dies loses only the pages in flight.
- *
- * Later jobs in one attempt skip a finished crawl. Retrying that run must
- * rebuild the diff from saved pages in case validation or upload failed.
- * A new run starts a fresh crawl once the previous one finished.
+ * Keep the same file open through validation, reset and all appends. Never
+ * reopen a path that might now refer to a different file.
  */
-export function openProgress<Page extends { url: string }>(
-  file: ProgressFile,
+export async function withProgress<Page extends { url: string }, Result>(
+  file: ProgressFile | undefined,
   version: string,
   now: Date,
-) {
-  const saved = existsSync(file.path) ? readFileSync(file.path, 'utf8') : '';
-  const lines = saved.split('\n').flatMap((line): Array<Line<Page>> => {
-    if (!line) return [];
-    try {
-      return [JSON.parse(line) as Line<Page>];
-    } catch {
-      // A job may have been killed while appending a page.
-      return [];
+  schema: z.ZodType<Page>,
+  crawl: (progress?: Progress<Page>) => Promise<Result>,
+): Promise<Result> {
+  if (!file) return crawl();
+  // Windows append-only handles cannot truncate expired checkpoints.
+  const flags =
+    constants.O_RDWR | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0);
+  const fd = openSync(file.path, flags, 0o600);
+  try {
+    const append = (record: object) => {
+      // A leading newline separates this record from a previous torn write.
+      const bytes = Buffer.from(`\n${JSON.stringify(record)}\n`);
+      const offset = fstatSync(fd).size;
+      if (writeSync(fd, bytes, 0, bytes.length, offset) !== bytes.length)
+        throw new Error('Incomplete checkpoint write');
+    };
+    const saved = readFileSync(fd, 'utf8');
+    const [first, ...rest] = records(saved);
+    const meta = header.safeParse(first).data;
+    if (saved && !meta)
+      throw new Error(
+        'Expected a crawl progress file, refusing to overwrite it',
+      );
+
+    const pages = new Map<string, Page>();
+    const pageRecord = z.strictObject({ page: schema });
+    const checked = (value: unknown) => {
+      const parsed = pageRecord.safeParse(value);
+      if (!parsed.success) throw new Error('Invalid checkpoint page');
+      return parsed.data;
+    };
+    let finished: z.infer<typeof completion> | undefined;
+    const fresh =
+      meta?.version === version &&
+      now.getTime() - Date.parse(meta.startedAt) < MAX_AGE_MS;
+    if (fresh) {
+      for (const record of rest) {
+        if (record && typeof record === 'object' && 'finishedBy' in record)
+          finished = completion.parse(record);
+        else {
+          const { page } = checked(record);
+          pages.set(page.url, page);
+        }
+      }
     }
-  });
+    // A retry of the same run can rebuild a failed upload from saved pages.
+    // A new run starts over unless the previous crawl was interrupted.
+    if (!fresh || (finished && finished.finishedBy !== file.runId)) {
+      pages.clear();
+      finished = undefined;
+      ftruncateSync(fd, 0);
+      append({ version, startedAt: now.toISOString() });
+    }
 
-  const header = lines[0];
-  if (
-    saved &&
-    (!header ||
-      typeof header !== 'object' ||
-      !('version' in header) ||
-      !('startedAt' in header))
-  )
-    throw new Error('Expected a crawl progress file, refusing to overwrite it');
-  const finished = lines.filter((line) => 'finishedBy' in line).at(-1);
-  const usable =
-    header &&
-    'version' in header &&
-    header.version === version &&
-    now.getTime() - Date.parse(header.startedAt) < MAX_AGE_MS &&
-    (!finished || finished.finishedBy === file.runId);
-
-  const pages = new Map<string, Page>();
-  if (usable) {
-    for (const line of lines)
-      if ('page' in line) pages.set(line.page.url, line.page);
-  } else {
-    const first: Line<Page> = { version, startedAt: now.toISOString() };
-    writeFileSync(file.path, `${JSON.stringify(first)}\n`);
+    return await crawl({
+      pages,
+      finished: !!finished && finished.attempt === file.attempt,
+      add(page) {
+        const record = checked({ page });
+        append(record);
+        pages.set(record.page.url, record.page);
+      },
+      finish() {
+        append({ finishedBy: file.runId, attempt: file.attempt });
+      },
+    });
+  } finally {
+    closeSync(fd);
   }
-
-  // A leading newline keeps a line that was cut short from swallowing this one.
-  const append = (line: Line<Page>) =>
-    appendFileSync(file.path, `\n${JSON.stringify(line)}\n`);
-
-  return {
-    pages,
-    finished: usable && !!finished && finished.attempt === file.attempt,
-    add(page: Page) {
-      pages.set(page.url, page);
-      append({ page });
-    },
-    finish() {
-      append({ finishedBy: file.runId, attempt: file.attempt });
-    },
-  };
 }
