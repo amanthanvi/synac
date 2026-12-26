@@ -8,6 +8,10 @@ import {
 const DEFAULT_MIN_DELAY_MS = 250;
 const ROBOTS_TIMEOUT_MS = 10_000;
 const ROBOTS_MAX_BYTES = 512 * 1024;
+/** Waits before the second and third try of a page that failed for now. */
+const DEFAULT_RETRY_DELAYS_MS = [2_000, 10_000];
+/** This many failed pages in a row means the host is down or refusing us. */
+const MAX_FAILURES_IN_A_ROW = 10;
 
 export type RobotsRules = {
   rules: Array<{ allow: boolean; path: string }>;
@@ -93,6 +97,41 @@ export function isPathAllowed(robots: RobotsRules, path: string): boolean {
   return best ? best.allow : true;
 }
 
+const TRANSIENT_CODES = new Set([
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ESERVFAIL',
+  'ETIMEOUT',
+  'ETIMEDOUT',
+]);
+
+/**
+ * True for a timeout or a dropped connection, which another try can fix. A
+ * blocked host, a wrong content type, or an oversized body fails the same way
+ * every time, so those are never retried.
+ */
+export function isTransientFetchError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+  // Node's fetch reports network failures as these two TypeErrors.
+  if (error instanceof TypeError)
+    return error.message === 'fetch failed' || error.message === 'terminated';
+  return (
+    'code' in error &&
+    typeof error.code === 'string' &&
+    TRANSIENT_CODES.has(error.code)
+  );
+}
+
+/** Rate limiting and server trouble, which another try can also fix. */
+const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+/** An error status, except the two that mean the page itself is gone. */
+function isRefusal(status: number): boolean {
+  return status >= 400 && status !== 404 && status !== 410;
+}
+
 export type Crawler = {
   fetch(options: SafeFetchOptions): Promise<SafeFetchResult>;
 };
@@ -101,16 +140,28 @@ export type Crawler = {
  * Wraps a fetch implementation with per-host robots.txt rules and a per-host
  * minimum delay between request starts. Concurrency is untouched: callers still
  * run in parallel, they just take paced turns at the starting line.
+ *
+ * A page that times out, loses its connection, or answers with a temporary error
+ * status is tried again, so one bad response does not discard a crawl of
+ * thousands of pages. Retries take a paced turn like any other request. When the
+ * last try still answers with an error status, the caller gets that response.
+ *
+ * After too many failed pages in a row the crawl ends, instead of sending every
+ * remaining request to a host that keeps refusing.
  */
 export function createCrawler(input: {
   userAgent: string;
   fetchImpl?: FetchImpl;
   minDelayMs?: number;
+  /** One entry per retry; an empty list turns retries off. */
+  retryDelaysMs?: number[];
 }): Crawler {
   const fetchImpl = input.fetchImpl ?? safeFetch;
   const minDelayMs = input.minDelayMs ?? DEFAULT_MIN_DELAY_MS;
+  const retryDelaysMs = input.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const robotsByHost = new Map<string, Promise<RobotsRules>>();
   const nextStartByHost = new Map<string, number>();
+  const failuresByHost = new Map<string, number>();
 
   // RFC 9309: a 4xx means the site publishes no policy and an HTML page at
   // the path (csrc.nist.gov redirects there) parses to no rules, but a server
@@ -148,6 +199,13 @@ export function createCrawler(input: {
     return new Promise((resolve) => setTimeout(resolve, wait));
   };
 
+  /** Stops every page of a host at once, including pages waiting for a turn. */
+  const assertNotRefusing = (hostname: string) => {
+    const failures = failuresByHost.get(hostname) ?? 0;
+    if (failures >= MAX_FAILURES_IN_A_ROW)
+      throw new Error(`${hostname} failed ${failures} pages in a row`);
+  };
+
   return {
     async fetch(options) {
       const url = new URL(options.url);
@@ -162,11 +220,48 @@ export function createCrawler(input: {
         throw new Error(`Blocked by robots.txt: ${options.url}`);
       }
 
-      await reserveStart(
-        url.hostname,
-        Math.max(minDelayMs, rules.crawlDelayMs ?? 0),
-      );
-      return fetchImpl(options);
+      const delayMs = Math.max(minDelayMs, rules.crawlDelayMs ?? 0);
+      for (let attempt = 0; ; attempt += 1) {
+        await reserveStart(url.hostname, delayMs);
+        assertNotRefusing(url.hostname);
+        let response: SafeFetchResult | undefined;
+        let error: unknown;
+        try {
+          response = await fetchImpl(options);
+        } catch (caught) {
+          error = caught;
+        }
+
+        const reason = response
+          ? `HTTP ${response.status}`
+          : error instanceof Error
+            ? error.message
+            : String(error);
+        const retryDelayMs = retryDelaysMs[attempt];
+        const temporary = response
+          ? TRANSIENT_STATUSES.has(response.status)
+          : isTransientFetchError(error);
+        if (temporary && retryDelayMs !== undefined) {
+          console.warn(
+            `[crawl] retry ${attempt + 1}/${retryDelaysMs.length} for ${options.url}: ${reason}`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+          continue;
+        }
+
+        if (response && !isRefusal(response.status)) {
+          failuresByHost.delete(url.hostname);
+          return response;
+        }
+        console.warn(`[crawl] failed ${options.url}: ${reason}`);
+        failuresByHost.set(
+          url.hostname,
+          (failuresByHost.get(url.hostname) ?? 0) + 1,
+        );
+        assertNotRefusing(url.hostname);
+        if (response) return response;
+        throw error;
+      }
     },
   };
 }

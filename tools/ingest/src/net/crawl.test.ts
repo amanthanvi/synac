@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createCrawler, isPathAllowed, parseRobotsTxt } from './crawl.js';
+import {
+  createCrawler,
+  isPathAllowed,
+  isTransientFetchError,
+  parseRobotsTxt,
+} from './crawl.js';
 import type { SafeFetchOptions, SafeFetchResult } from './safeFetch.js';
 
 function response(url: string, body: string, status = 200): SafeFetchResult {
@@ -225,5 +230,186 @@ describe('createCrawler', () => {
     await pending;
 
     expect(starts).toEqual([0, 1000]);
+  });
+
+  describe('retries', () => {
+    const PAGE_URL = 'https://example.gov/glossary/term/a';
+    const timeout = () =>
+      new DOMException('This operation was aborted', 'AbortError');
+
+    /** Fails the page with each error or status in turn, then answers it. */
+    function setup(failures: Array<Error | number>) {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const starts: number[] = [];
+      const fetchImpl = vi.fn((options: SafeFetchOptions) => {
+        if (options.url.endsWith('/robots.txt'))
+          return Promise.resolve(response(options.url, '', 404));
+        starts.push(Date.now());
+        const failure = failures.shift() ?? 200;
+        return typeof failure === 'number'
+          ? Promise.resolve(response(options.url, '<html></html>', failure))
+          : Promise.reject(failure);
+      });
+      const crawler = createCrawler({
+        userAgent: 'test',
+        fetchImpl,
+        minDelayMs: 250,
+        retryDelaysMs: [1000, 3000],
+      });
+      const settled = crawler
+        .fetch({ ...PAGE_OPTIONS, url: PAGE_URL })
+        .then((res) => res.status)
+        .catch((error: unknown) => (error as Error).message);
+      return { settled, starts };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('tries a page again after a timeout and a dropped connection', async () => {
+      const { settled, starts } = setup([
+        timeout(),
+        new TypeError('fetch failed'),
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(200);
+      expect(starts).toEqual([0, 1000, 4000]);
+    });
+
+    it('gives up with the last error once every retry is spent', async () => {
+      const { settled, starts } = setup([timeout(), timeout(), timeout()]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe('This operation was aborted');
+      expect(starts).toHaveLength(3);
+    });
+
+    it('tries a page again after a 429 or a 5xx answer', async () => {
+      const { settled, starts } = setup([429, 503]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(200);
+      expect(starts).toEqual([0, 1000, 4000]);
+    });
+
+    it('returns the last error status once every retry is spent', async () => {
+      const { settled, starts } = setup([503, 503, 503]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(503);
+      expect(starts).toHaveLength(3);
+    });
+
+    it('ends the crawl for every worker after ten failed pages in a row', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      // Nine failures, a good page that resets the count, then only failures.
+      const statuses = [...Array.from({ length: 9 }, () => 403), 200];
+      let requests = 0;
+      const crawler = createCrawler({
+        userAgent: 'test',
+        minDelayMs: 1000,
+        fetchImpl: (options) => {
+          if (options.url.endsWith('/robots.txt'))
+            return Promise.resolve(response(options.url, '', 404));
+          requests += 1;
+          return Promise.resolve(
+            response(options.url, '', statuses.shift() ?? 403),
+          );
+        },
+      });
+      const worker = async () => {
+        for (;;) await crawler.fetch({ ...PAGE_OPTIONS, url: PAGE_URL });
+      };
+      const workers = Promise.allSettled(Array.from({ length: 8 }, worker));
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      for (const result of await workers)
+        expect(result).toMatchObject({
+          reason: { message: 'example.gov failed 10 pages in a row' },
+        });
+      expect(requests).toBe(20);
+    });
+
+    it('does not retry a 404', async () => {
+      const { settled, starts } = setup([404]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe(404);
+      expect(starts).toEqual([0]);
+    });
+
+    it('waits for a paced turn when the retry delay is shorter than Crawl-delay', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const starts: Array<[string, number]> = [];
+      const fetchImpl = vi.fn((options: SafeFetchOptions) => {
+        if (options.url.endsWith('/robots.txt'))
+          return Promise.resolve(
+            response(options.url, 'User-agent: *\nCrawl-delay: 5'),
+          );
+        starts.push([options.url.slice(-1), Date.now()]);
+        return starts.length === 1
+          ? Promise.reject(timeout())
+          : Promise.resolve(response(options.url, '<html></html>'));
+      });
+      const crawler = createCrawler({
+        userAgent: 'test',
+        fetchImpl,
+        minDelayMs: 250,
+        retryDelaysMs: [1000],
+      });
+
+      const pending = Promise.all(
+        ['a', 'b'].map((slug) =>
+          crawler.fetch({
+            ...PAGE_OPTIONS,
+            url: `https://example.gov/glossary/term/${slug}`,
+          }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(12_000);
+      await pending;
+
+      // Page b already holds the turn at 5 s, so the retry of a goes at 10 s.
+      expect(starts).toEqual([
+        ['a', 0],
+        ['b', 5000],
+        ['a', 10_000],
+      ]);
+    });
+
+    it('does not retry a failure that would repeat', async () => {
+      const { settled, starts } = setup([
+        new Error('Forbidden hostname: localhost'),
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(settled).resolves.toBe('Forbidden hostname: localhost');
+      expect(starts).toEqual([0]);
+    });
+  });
+});
+
+describe('isTransientFetchError', () => {
+  it('accepts coded DNS errors and rejects anything else', () => {
+    expect(
+      isTransientFetchError(
+        Object.assign(new Error('queryA'), { code: 'ETIMEOUT' }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientFetchError(
+        Object.assign(new Error('queryA'), { code: 'EREFUSED' }),
+      ),
+    ).toBe(false);
+    expect(isTransientFetchError(new TypeError('Invalid URL'))).toBe(false);
+    expect(isTransientFetchError('aborted')).toBe(false);
   });
 });

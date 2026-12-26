@@ -118,3 +118,37 @@ describe('safeFetch response timeout', () => {
     }
   });
 });
+
+describe('safeFetch content type', () => {
+  const fetchPage = (status: number) => {
+    dnsMocks.resolve4.mockResolvedValueOnce(['93.184.216.34']);
+    dnsMocks.resolve6.mockResolvedValueOnce([]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response('Busy', {
+            status,
+            headers: { 'content-type': 'text/plain' },
+          }),
+        ),
+      ),
+    );
+    return safeFetch({
+      url: 'https://example.com/page',
+      allowedHosts: ['example.com'],
+      allowedContentTypePrefixes: ['text/html'],
+      maxRedirects: 0,
+      timeoutMs: 1000,
+      maxBytes: 1024,
+    });
+  };
+
+  it('returns an error status whatever its type, so the caller can act on it', async () => {
+    await expect(fetchPage(503)).resolves.toMatchObject({ status: 503 });
+  });
+
+  it('rejects a good response of the wrong type', async () => {
+    await expect(fetchPage(200)).rejects.toThrow('Disallowed content-type');
+  });
+});

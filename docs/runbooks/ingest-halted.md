@@ -30,6 +30,12 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   source's entries, or left it more than a tenth smaller. Nothing was written. If
   the source really changed that much, adjust the limits in
   `tools/ingest/src/bundle.ts`.
+- `[crawl] retry` lines are NIST pages that timed out, lost their connection, or
+  answered 429, 500, 502, 503 or 504. The crawler tries a page three times. After
+  a third timeout or dropped connection the run fails. After a third error status
+  on a term page, that page's entry stays as it was.
+- `failed 10 pages in a row` means NIST is down or refusing the crawler. The run
+  stops and nothing is written.
 - If `pnpm content:check` reports `is stale`, `corpus hash`,
   `unknown or suppressed entry` or `is not a live entry`, the source changed
   its entries and needs a new tagging run. See [Releasing](../RELEASING.md).

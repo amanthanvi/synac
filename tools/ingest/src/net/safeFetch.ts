@@ -202,7 +202,8 @@ export async function safeFetch(
       const okType = options.allowedContentTypePrefixes.some((p) =>
         contentType.toLowerCase().startsWith(p.toLowerCase()),
       );
-      if (!okType) {
+      // An error page may come in any type; callers act on its status.
+      if (response.ok && !okType) {
         throw new Error(
           `Disallowed content-type: ${contentType || '(missing)'}`,
         );
