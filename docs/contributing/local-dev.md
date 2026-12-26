@@ -32,6 +32,10 @@ backend that the Convex CLI downloads and runs for you.
    pnpm --filter @synac/content-tools sync
    ```
 
+   Leave the backend from step 2 running. If the sync warns that it is calling
+   Convex through the CLI, it could not reach that backend directly and will be
+   slow.
+
 5. Run the web app in another terminal:
 
    ```sh

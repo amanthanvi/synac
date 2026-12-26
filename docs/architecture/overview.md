@@ -54,6 +54,13 @@ only after activation. Re-running an acknowledged batch or active manifest is
 a no-op; reverting a content PR converges the deployment back. Runtime tables
 are never touched by sync.
 
+The sync tool sends every call over Convex's HTTP API with the deployment's key
+(`tools/content/src/convex-client.ts`). With `CONVEX_DEPLOY_KEY` set, it asks the
+Convex CLI once for the deployment URL. For a local backend, it reads the port
+and key that `npx convex dev` saved. When neither works, it warns and starts one
+CLI process per call, which gives the same result but takes minutes for a full
+sync. A cloud dev deployment without a deploy key always uses the CLI.
+
 ## Serving plane (Convex + Next.js)
 
 - `convex/schema.ts` declares native `v.id()` relations and literal-union types.
