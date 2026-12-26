@@ -17,7 +17,6 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "convex": "^1.48.0",
-    "geist": "^1.7.2",
     "next": "16.4.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -30,6 +29,7 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.4.0",
+    "geist": "^1.7.2",
     "prettier": "^3.9.9",
     "typescript": "^6.0.3",
     "vitest": "^5.0.3"

@@ -1,4 +1,4 @@
-import { readRecentEntries } from '@/lib/convex';
+import { readBackendHealth } from '@/lib/convex';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,7 @@ function healthResponse(ok: boolean): Response {
 
 export async function GET(): Promise<Response> {
   try {
-    await readRecentEntries(1, 1);
+    await readBackendHealth();
     return healthResponse(true);
   } catch {
     return healthResponse(false);

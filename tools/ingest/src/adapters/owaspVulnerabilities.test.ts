@@ -62,7 +62,7 @@ describe('owasp page url natural ids', () => {
   it('derives a stable slug from the vulnerability path segment', () => {
     expect(
       vulnerabilitySlugFromUrl(
-        'https://owasp.org/www-community/vulnerabilities/SQL_Injection',
+        'https://community.owasp.org/vulnerabilities/SQL_Injection',
       ),
     ).toBe('sql-injection');
   });
@@ -73,7 +73,7 @@ describe('owasp vulnerability ingest freshness', () => {
     const source = sourceFileSchema.parse({
       slug: 'owasp-vulnerabilities',
       name: 'OWASP Community Vulnerabilities',
-      baseUrl: 'https://owasp.org/www-community/vulnerabilities/',
+      baseUrl: 'https://community.owasp.org/vulnerabilities/',
       license: {
         type: 'CC_BY_SA_4_0',
         contentMode: 'QUOTED',
@@ -85,11 +85,10 @@ describe('owasp vulnerability ingest freshness', () => {
       enabled: true,
       lastVerifiedAt: '2026-07-01',
     });
-    const indexUrl = 'https://owasp.org/www-community/vulnerabilities';
-    const pageUrl =
-      'https://owasp.org/www-community/vulnerabilities/SQL_Injection';
+    const indexUrl = 'https://community.owasp.org/vulnerabilities/';
+    const pageUrl = 'https://community.owasp.org/vulnerabilities/SQL_Injection';
     const indexHtml =
-      '<a href="/www-community/vulnerabilities/SQL_Injection">SQL Injection</a>';
+      '<a href="/vulnerabilities/SQL_Injection">SQL Injection</a>';
     const pageHtml = (overview: string) =>
       `<h1 class="page-title">SQL Injection</h1><h2 id="overview">Overview</h2><p>${overview}</p>`;
 
@@ -133,7 +132,7 @@ describe('owasp vulnerability conditional requests', () => {
     const source = sourceFileSchema.parse({
       slug: 'owasp-vulnerabilities',
       name: 'OWASP Community Vulnerabilities',
-      baseUrl: 'https://owasp.org/www-community/vulnerabilities/',
+      baseUrl: 'https://community.owasp.org/vulnerabilities/',
       license: {
         type: 'CC_BY_SA_4_0',
         contentMode: 'QUOTED',
@@ -145,11 +144,10 @@ describe('owasp vulnerability conditional requests', () => {
       enabled: true,
       lastVerifiedAt: '2026-07-01',
     });
-    const indexUrl = 'https://owasp.org/www-community/vulnerabilities';
-    const pageUrl =
-      'https://owasp.org/www-community/vulnerabilities/SQL_Injection';
+    const indexUrl = 'https://community.owasp.org/vulnerabilities/';
+    const pageUrl = 'https://community.owasp.org/vulnerabilities/SQL_Injection';
     const indexHtml =
-      '<a href="/www-community/vulnerabilities/SQL_Injection">SQL Injection</a>';
+      '<a href="/vulnerabilities/SQL_Injection">SQL Injection</a>';
     const pageHtml =
       '<h1 class="page-title">SQL Injection</h1><h2 id="overview">Overview</h2><p>First overview.</p>';
 
@@ -209,5 +207,198 @@ describe('owasp vulnerability conditional requests', () => {
     ).toContain(undefined);
     expect(current.entries).toEqual(previous.entries);
     expect(current.documents).toEqual(previous.documents);
+  });
+});
+
+describe('owasp entries survive a bad crawl', () => {
+  const source = sourceFileSchema.parse({
+    slug: 'owasp-vulnerabilities',
+    name: 'OWASP Community Vulnerabilities',
+    baseUrl: 'https://community.owasp.org/vulnerabilities/',
+    license: {
+      type: 'CC_BY_SA_4_0',
+      contentMode: 'QUOTED',
+      allowedUse: 'Reproduce and adapt with attribution.',
+      attributionRequirements: 'OWASP Foundation',
+    },
+    accessMethod: 'HTML',
+    trustTier: 'TIER2',
+    enabled: true,
+    lastVerifiedAt: '2026-07-01',
+  });
+  const indexUrl = 'https://community.owasp.org/vulnerabilities/';
+  const pageUrl = `${indexUrl}SQL_Injection`;
+  const pageHtml =
+    '<h1 class="page-title">SQL Injection</h1><h2 id="overview">Overview</h2><p>First overview.</p>';
+
+  const run = (
+    previous: Parameters<typeof runOwaspVulnerabilities>[0]['previous'],
+    page: { status: number; body: string },
+    indexHtml = '<a href="/vulnerabilities/SQL_Injection">a</a><a href="/vulnerabilities/Other">b</a>',
+    other = page,
+  ) =>
+    runOwaspVulnerabilities({
+      source,
+      previous,
+      maxItems: 10,
+      now: new Date('2026-07-02T00:00:00Z'),
+      fetch: ({ url }) => {
+        if (url === indexUrl)
+          return Promise.resolve(
+            htmlResponse(indexUrl, indexHtml, 'a'.repeat(64)),
+          );
+        const { status, body } = url === pageUrl ? page : other;
+        return Promise.resolve({
+          ...htmlResponse(url, body, 'b'.repeat(64)),
+          status,
+        });
+      },
+    });
+  const good = { status: 200, body: pageHtml };
+  const otherGood = {
+    status: 200,
+    body: pageHtml.replaceAll('SQL Injection', 'Other'),
+  };
+  const firstRun = () => run(null, good, undefined, otherGood);
+
+  it.each([
+    ['answers 503', { status: 503, body: 'Unavailable' }],
+    ['no longer parses', { status: 200, body: '<p>Moved</p>' }],
+  ])('keeps the previous entry when its page %s', async (_name, page) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const previous = await firstRun();
+      expect(await run(previous, page, undefined, otherGood)).toBe(previous);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(pageUrl));
+
+      // Every page failing is an outage, not a finished import.
+      await expect(run(previous, page)).rejects.toThrow(
+        /no page could be read/,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('finds the previous entry after the page address changed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const previous = await firstRun();
+      const moved = {
+        ...previous,
+        documents: previous.documents.map((doc) =>
+          doc.url === pageUrl
+            ? {
+                ...doc,
+                url: 'https://owasp.org/www-community/vulnerabilities/SQL_Injection',
+              }
+            : doc,
+        ),
+      };
+      const current = await run(
+        moved,
+        { status: 503, body: 'Unavailable' },
+        undefined,
+        otherGood,
+      );
+      expect(current.entries).toEqual(previous.entries);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('checks a page the index stopped listing, and drops it only on 404 or 410', async () => {
+    const other =
+      '<a href="/vulnerabilities/SQL_Injection">a</a><a href="/vulnerabilities/Other">b</a>';
+    const pages = (gone: number) => (options: SafeFetchOptions) => {
+      if (options.url === indexUrl)
+        return Promise.resolve(
+          htmlResponse(
+            indexUrl,
+            '<a href="/vulnerabilities/Other">b</a>',
+            'a'.repeat(64),
+          ),
+        );
+      const isOther = options.url.endsWith('/Other');
+      return Promise.resolve({
+        ...htmlResponse(
+          options.url,
+          isOther ? pageHtml.replaceAll('SQL Injection', 'Other') : pageHtml,
+          'b'.repeat(64),
+        ),
+        status: isOther ? 200 : gone,
+      });
+    };
+    const previous = await runOwaspVulnerabilities({
+      source,
+      previous: null,
+      maxItems: 10,
+      now: new Date('2026-07-01T00:00:00Z'),
+      fetch: (options) =>
+        options.url === indexUrl
+          ? Promise.resolve(htmlResponse(indexUrl, other, 'a'.repeat(64)))
+          : pages(200)(options),
+    });
+    const slugsAfter = async (status: number) =>
+      (
+        await runOwaspVulnerabilities({
+          source,
+          previous,
+          maxItems: 10,
+          now: new Date('2026-07-02T00:00:00Z'),
+          fetch: pages(status),
+        })
+      ).entries.map((entry) => entry.slug);
+
+    expect(await slugsAfter(200)).toEqual(['other', 'sql-injection']);
+    expect(await slugsAfter(404)).toEqual(['other']);
+    expect(await slugsAfter(410)).toEqual(['other']);
+  });
+
+  it('checks an unlisted page at the current address after the site moved', async () => {
+    const previous = await firstRun();
+    const moved = {
+      ...previous,
+      documents: previous.documents.map((doc) => ({
+        ...doc,
+        url: doc.url.replace(
+          'https://community.owasp.org/',
+          'https://owasp.org/www-community/',
+        ),
+      })),
+    };
+    const requested: string[] = [];
+    const current = await runOwaspVulnerabilities({
+      source,
+      previous: moved,
+      maxItems: 10,
+      now: new Date('2026-07-02T00:00:00Z'),
+      fetch: (options) => {
+        requested.push(options.url);
+        if (options.url === indexUrl)
+          return Promise.resolve(
+            htmlResponse(
+              indexUrl,
+              '<a href="/vulnerabilities/Other">b</a>',
+              'a'.repeat(64),
+            ),
+          );
+        const body = options.url === pageUrl ? pageHtml : '<p>No overview</p>';
+        return Promise.resolve(htmlResponse(options.url, body, 'b'.repeat(64)));
+      },
+    });
+
+    expect(requested).toEqual([indexUrl, `${indexUrl}Other`, pageUrl]);
+    expect(current.entries).toEqual(previous.entries);
+  });
+
+  it('fails when the index lists no vulnerability pages', async () => {
+    await expect(
+      run(
+        null,
+        { status: 200, body: pageHtml },
+        '<a href="/elsewhere/SQL_Injection">SQL Injection</a>',
+      ),
+    ).rejects.toThrow(/lists no vulnerability pages/);
   });
 });

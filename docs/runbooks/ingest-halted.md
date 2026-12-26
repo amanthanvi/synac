@@ -19,11 +19,22 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - A failing adapter prints a failure line naming the source slug and the error
   in the "Regenerate bundle" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
-- `pnpm content:check` failures that say `is stale`, `corpus hash`, `unknown or
-suppressed entry` or `is not a live entry` mean the source changed its entries,
-  so the tags need a new tagging run. See [Releasing](../RELEASING.md). The last
-  one also needs a new example in `content/tags.json`. Any other failure means the bundle violates the
-  content schema. Treat that as an adapter bug.
+- `kept the previous copy of <url>` lines are pages that failed or no longer
+  parse. Their entries stay as they were. Many of these lines at once mean the
+  source changed its layout. If one page repeats every week, its source dropped
+  the definition. Suppress that entry in `content/overrides/` to retire it.
+- `removed <entry>` lines name every entry the new bundle no longer has. That
+  happens when its page answers 404 or 410, or when the source renamed it. Check
+  each one when you review the content pull request.
+- `refusing to remove` means a run would have removed more than half of a
+  source's entries, or left it more than a tenth smaller. Nothing was written. If
+  the source really changed that much, adjust the limits in
+  `tools/ingest/src/bundle.ts`.
+- If `pnpm content:check` reports `is stale`, `corpus hash`,
+  `unknown or suppressed entry` or `is not a live entry`, the source changed
+  its entries and needs a new tagging run. See [Releasing](../RELEASING.md).
+  For `is not a live entry`, also replace the example in `content/tags.json`.
+  Treat other content schema failures as adapter bugs.
 
 ## Mitigation
 
