@@ -95,7 +95,12 @@ describe('documentValidators', () => {
 
 describe('reusePreviousDocument', () => {
   it('returns the document for the url and only the entries citing it', () => {
-    const reused = reusePreviousDocument(previous, URL_A);
+    const reused = reusePreviousDocument(
+      previous,
+      URL_A,
+      'doc-a',
+      'test/1.0.0',
+    );
     expect(reused?.document.key).toBe('doc-a');
     expect(reused?.entries.map((entry) => entry.slug)).toEqual(['alpha']);
     // updatedAt is dropped so finalizeBundle re-derives it from the previous bundle.
@@ -104,8 +109,27 @@ describe('reusePreviousDocument', () => {
 
   it('returns nothing when the url was never recorded', () => {
     expect(
-      reusePreviousDocument(previous, 'https://example.test/c'),
+      reusePreviousDocument(
+        previous,
+        'https://example.test/c',
+        'doc-c',
+        'test/1.0.0',
+      ),
     ).toBeUndefined();
-    expect(reusePreviousDocument(null, URL_A)).toBeUndefined();
+    expect(
+      reusePreviousDocument(null, URL_A, 'doc-a', 'test/1.0.0'),
+    ).toBeUndefined();
+  });
+
+  it('drops the validators of a document from another adapter version', () => {
+    const reused = reusePreviousDocument(
+      previous,
+      URL_A,
+      'doc-a',
+      'test/2.0.0',
+    );
+    expect(reused?.document).not.toHaveProperty('etag');
+    expect(reused?.document).not.toHaveProperty('lastModified');
+    expect(reused?.entries).toHaveLength(1);
   });
 });
