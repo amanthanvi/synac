@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -123,6 +123,23 @@ describe('terms without a definition', () => {
 describe('a crawl split across jobs', () => {
   const run = (runId: string) => ({ path: file, runId });
 
+  it('paces requests from robots.txt onward even without a published delay', async () => {
+    const starts: number[] = [];
+    const index = site({ listed: ['term_10'] });
+    await crawl({
+      progress: run('1'),
+      minRequestDelayMs: undefined,
+      maxItems: 1,
+      fetch: (options) => {
+        starts.push(Date.now() - NOW.getTime());
+        return index.fetch(options);
+      },
+    });
+    // The fixture spends a minute serving the index. The first and last
+    // intervals must still separate robots, the export and the term page.
+    expect(starts).toEqual([0, 10_000, 70_000, 80_000]);
+  });
+
   /** Stops part-way, and returns the pages that finished. */
   async function firstJob() {
     const { fetch, requested } = site();
@@ -153,6 +170,15 @@ describe('a crawl split across jobs', () => {
     expect(requested).toHaveLength(SLUGS.length - done.length);
   });
 
+  it('leaves an unrelated file at the progress path untouched', async () => {
+    const original = JSON.stringify({ entries: [] }, null, 2);
+    appendFileSync(file, original);
+    await expect(
+      crawl({ fetch: site().fetch, progress: run('1') }),
+    ).rejects.toThrow(/refusing to overwrite/);
+    expect(readFileSync(file, 'utf8')).toBe(original);
+  });
+
   it('does nothing more in a run that finished, and starts over in the next', async () => {
     await crawl({ fetch: site().fetch, progress: run('1') });
 
@@ -165,6 +191,32 @@ describe('a crawl split across jobs', () => {
     const next = site();
     await crawl({ fetch: next.fetch, progress: run('2') });
     expect(next.requested).toEqual(SLUGS);
+  });
+
+  it('rebuilds the diff on a retry if the first upload failed', async () => {
+    const first = await crawl({
+      fetch: site().fetch,
+      progress: { ...run('1'), attempt: '1' },
+    });
+    const retry = site();
+    const progress = { ...run('1'), attempt: '2' };
+    expect(await crawl({ fetch: retry.fetch, progress })).toEqual(first);
+    expect(retry.requested).toEqual([]);
+    await expect(crawl({ fetch: retry.fetch, progress })).rejects.toThrow(
+      /already finished/,
+    );
+  });
+
+  it('rechecks an outage instead of resuming with every page missing', async () => {
+    const previous = await crawl({ fetch: site().fetch });
+    const missing = Object.fromEntries(SLUGS.map((slug) => [slug, 404]));
+    const progress = run('1');
+    await expect(
+      crawl({ fetch: site({ answers: missing }).fetch, previous, progress }),
+    ).rejects.toThrow(/no page could be read/);
+    expect(await crawl({ fetch: site().fetch, previous, progress })).toBe(
+      previous,
+    );
   });
 
   it('starts over when the unfinished crawl is too old', async () => {

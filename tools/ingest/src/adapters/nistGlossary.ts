@@ -252,6 +252,7 @@ export async function runNistGlossary(
     userAgent: USER_AGENT,
     fetchImpl: ctx.fetch ?? safeFetch,
     minDelayMs: ctx.minRequestDelayMs ?? 10_000,
+    paceRobots: true,
   });
 
   // Only term pages revalidate: a 304 on the index or a letter page would leave
@@ -349,6 +350,7 @@ export async function runNistGlossary(
   ]);
   // A term this bundle already has is always checked, whatever the export says.
   const previousKeys = new Set(ctx.previous?.documents.map((doc) => doc.key));
+  const previousUrls = new Set(ctx.previous?.documents.map((doc) => doc.url));
   const listedToFetch = listedTerms.filter(
     (url) =>
       !withoutDefinition.has(termId(url)) ||
@@ -368,7 +370,10 @@ export async function runNistGlossary(
   let paused = false;
   let failed = false;
   let firstError: unknown;
-  const workerCount = Math.min(TERM_FETCH_CONCURRENCY, queue.length);
+  const workerCount = Math.min(
+    progress ? 1 : TERM_FETCH_CONCURRENCY,
+    queue.length,
+  );
 
   const skipped = listedTerms.length - listedToFetch.length;
   if (skipped > 0)
@@ -399,7 +404,13 @@ export async function runNistGlossary(
               ? parseNistTermPage(res.body.toString('utf8'))
               : null,
         };
-        if (progress) progress.add(page);
+        // A missing page can be a brief outage. Do not persist that answer
+        // across jobs, or a resumed crawl could drop it without checking again.
+        const reusable =
+          page.status === 200
+            ? !!page.parsed || !previousUrls.has(termUrl)
+            : page.status === 304 && previousUrls.has(termUrl);
+        if (progress && reusable) progress.add(page);
         else pages.set(termUrl, page);
         return;
       }

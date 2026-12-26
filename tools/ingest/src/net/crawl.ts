@@ -153,6 +153,8 @@ export function createCrawler(input: {
   userAgent: string;
   fetchImpl?: FetchImpl;
   minDelayMs?: number;
+  /** Count the robots request as the first paced request for this host. */
+  paceRobots?: boolean;
   /** One entry per retry; an empty list turns retries off. */
   retryDelaysMs?: number[];
 }): Crawler {
@@ -211,6 +213,8 @@ export function createCrawler(input: {
       const url = new URL(options.url);
       let robots = robotsByHost.get(url.hostname);
       if (!robots) {
+        if (input.paceRobots)
+          nextStartByHost.set(url.hostname, Date.now() + minDelayMs);
         robots = loadRobots(url);
         robotsByHost.set(url.hostname, robots);
       }

@@ -183,10 +183,12 @@ jobs:
           restore-keys: nist-crawl-
 
       - name: Crawl
-        run: >-
-          pnpm --filter @synac/ingest-tools ingest --
-          --source nist-csrc-glossary --minutes 285
-          --progress "$GITHUB_WORKSPACE/nist-crawl.jsonl"
+        run: |
+          # Leave a full interval after any preceding job's final request.
+          sleep 10
+          pnpm --filter @synac/ingest-tools ingest -- \
+            --source nist-csrc-glossary --minutes 285 \
+            --progress "$GITHUB_WORKSPACE/nist-crawl.jsonl"
 
       - name: Save finished pages
         if: always()

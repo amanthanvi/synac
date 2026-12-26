@@ -17,7 +17,7 @@
  * the files byte-identical, so the scheduled workflow only opens a PR when
  * something really changed.
  */
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -88,7 +88,11 @@ async function runSource(
   });
 
   if (previous && bundle === previous) return 'unchanged';
-  await writeFile(bundlePath, `${JSON.stringify(bundle, null, 2)}\n`);
+  // A cancelled write must leave the checked-in bundle intact. Keep the
+  // temporary file beside it so the final rename stays on one filesystem.
+  const pending = `${bundlePath}.${process.pid}.tmp`;
+  await writeFile(pending, `${JSON.stringify(bundle, null, 2)}\n`);
+  await rename(pending, bundlePath);
   return 'updated';
 }
 
@@ -130,8 +134,19 @@ function flagValue(name: string): string | undefined {
 
 const progressPath = flagValue('--progress');
 const minutes = flagValue('--minutes');
-if (minutes !== undefined && !(Number(minutes) > 0)) {
+if (
+  minutes !== undefined &&
+  (!Number.isFinite(Number(minutes)) || Number(minutes) <= 0)
+) {
   console.error('usage: --minutes needs a positive number');
+  process.exit(1);
+}
+if (minutes && !progressPath) {
+  console.error('usage: --minutes requires --progress to save completed pages');
+  process.exit(1);
+}
+if (progressPath && (all || requested !== 'nist-csrc-glossary')) {
+  console.error('usage: --progress requires --source nist-csrc-glossary');
   process.exit(1);
 }
 const limits = {
@@ -139,6 +154,7 @@ const limits = {
     ? {
         path: path.resolve(progressPath),
         runId: process.env.GITHUB_RUN_ID ?? `local-${Date.now()}`,
+        attempt: process.env.GITHUB_RUN_ATTEMPT,
       }
     : undefined,
   stopAt: minutes ? Date.now() + Number(minutes) * 60_000 : undefined,
