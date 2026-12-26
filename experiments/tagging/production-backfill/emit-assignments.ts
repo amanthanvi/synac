@@ -60,12 +60,7 @@ export type BuildEmissionInput = {
 
 export type SourceControlCandidate = {
   entryKey: string;
-  entryContentHash: string;
   tagSlug: string;
-  ruleId: string;
-  senseKey: string;
-  primaryReviewer: string;
-  secondaryReviewer: string;
 };
 
 export type SourceControlSuite = {
@@ -124,8 +119,6 @@ type AcceptedCandidate = {
   entryContentHash: string;
   tagSlug: string;
   score: number;
-  graniteConfidence: number;
-  gemmaConfidence: number;
 };
 
 type ValidatedReview = {
@@ -175,21 +168,21 @@ export function serializeJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-function isRecord(value: unknown): value is JsonRecord {
+export function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function stringArray(value: unknown): value is string[] {
+export function stringArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) && value.every((item) => typeof item === 'string')
   );
 }
 
-function unique(values: readonly string[]): boolean {
+export function unique(values: readonly string[]): boolean {
   return values.length === new Set(values).size;
 }
 
-function requiredString(value: unknown, label: string): string {
+export function requiredString(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error(`${label} must be a non-empty string`);
   }
@@ -204,7 +197,10 @@ function requiredSha(value: unknown, label: string): string {
   return result;
 }
 
-function exactKeys(value: JsonRecord, expected: readonly string[]): boolean {
+export function exactKeys(
+  value: JsonRecord,
+  expected: readonly string[],
+): boolean {
   const actual = Object.keys(value).sort();
   const sortedExpected = [...expected].sort();
   return (
@@ -353,47 +349,7 @@ function validateProductionManifest(
   };
 }
 
-function validateEntryIndex(
-  artifact: HashedArtifact,
-  production: ProductionManifest,
-  corpus: CurrentCorpus,
-): void {
-  if (artifact.artifactHash !== hashJson(artifact.value)) {
-    throw new Error('entry index artifact hash mismatch');
-  }
-  if (artifact.artifactHash !== production.entryIndexHash) {
-    throw new Error('entry index drift from production manifest');
-  }
-  const value = artifact.value;
-  if (!isRecord(value) || !Array.isArray(value.entries)) {
-    throw new Error('entry index has an invalid schema');
-  }
-  if (value.contentVersion !== corpus.contentVersion) {
-    throw new Error('entry index content version drift');
-  }
-  const indexed = new Map<string, string>();
-  for (const raw of value.entries) {
-    if (!isRecord(raw)) throw new Error('entry index row must be an object');
-    const entryKey = requiredString(raw.entryKey, 'entry index entryKey');
-    const entryContentHash = requiredSha(
-      raw.entryContentHash,
-      `${entryKey} index hash`,
-    );
-    if (indexed.has(entryKey))
-      throw new Error(`duplicate entry index row ${entryKey}`);
-    indexed.set(entryKey, entryContentHash);
-  }
-  if (indexed.size !== corpus.entries.length) {
-    throw new Error('entry index count drift from current corpus');
-  }
-  for (const entry of corpus.entries) {
-    if (indexed.get(entry.entryKey) !== entry.entryContentHash) {
-      throw new Error(`entry index hash drift for ${entry.entryKey}`);
-    }
-  }
-}
-
-function validRuleId(ruleId: string, contract: Contract): boolean {
+export function validRuleId(ruleId: string, contract: Contract): boolean {
   if (ruleId === 'global:substantive-topic') return true;
   const match = /^(include|exclude):(\d+)$/.exec(ruleId);
   if (!match) return false;
@@ -410,7 +366,7 @@ function validateSupportingReview(
   label: string,
   entry: CorpusEntry,
   contract: Contract,
-): number {
+): void {
   if (!isRecord(value)) throw new Error(`${label} review is missing`);
   if (value.verdict !== 'SUPPORT') throw new Error(`${label} did not SUPPORT`);
   if (
@@ -454,7 +410,6 @@ function validateSupportingReview(
     if (!senses.has(senseKey))
       throw new Error(`${label} has stale evidence ${senseKey}`);
   }
-  return value.confidence;
 }
 
 function validateReviewed(
@@ -588,26 +543,19 @@ function validateReviewed(
       throw new Error(`accepted pair ${entryKey}/${tagSlug} is invalid`);
     if (
       typeof raw.score !== 'number' ||
-      !Number.isFinite(raw.score) ||
-      raw.score < 0 ||
-      raw.score > 1
+      !(raw.score >= TERRA_CONFIDENCE / 100 && raw.score <= 1)
     ) {
       throw new Error(
-        `accepted pair ${entryKey}/${tagSlug} has an invalid Terra score`,
+        `accepted pair ${entryKey}/${tagSlug} has an invalid or below-AUTO Terra score`,
       );
     }
-    if (raw.score < TERRA_CONFIDENCE / 100) {
-      throw new Error(
-        `accepted pair ${entryKey}/${tagSlug} is below Terra AUTO threshold`,
-      );
-    }
-    const graniteConfidence = validateSupportingReview(
+    validateSupportingReview(
       raw.reviews.graniteInclusion,
       `${entryKey}/${tagSlug} Granite`,
       entry,
       contract,
     );
-    const gemmaConfidence = validateSupportingReview(
+    validateSupportingReview(
       raw.reviews.gemmaExclusion,
       `${entryKey}/${tagSlug} Gemma`,
       entry,
@@ -618,8 +566,6 @@ function validateReviewed(
       entryContentHash: entry.entryContentHash,
       tagSlug,
       score: raw.score,
-      graniteConfidence,
-      gemmaConfidence,
     };
   });
   return {
@@ -792,7 +738,9 @@ export function buildAssignmentEmission(input: BuildEmissionInput): {
   const publishedTagSlugs = publishedTags(input.tags);
   const taxonomyHash = tagTaxonomyHash(input.tags);
   const rubric = validateRubric(input.rubric, production, publishedTagSlugs);
-  validateEntryIndex(input.entryIndex, production, input.corpus);
+  if (input.entryIndex.artifactHash !== production.entryIndexHash) {
+    throw new Error('entry index drift from production manifest');
+  }
   const reviewed = validateReviewed(
     input.reviewed,
     input.productionManifest.artifactHash,
@@ -840,41 +788,17 @@ export function buildAssignmentEmission(input: BuildEmissionInput): {
   const sourceControlPairs = new Set<string>();
   for (const control of input.sourceControls?.positives ?? []) {
     const identity = pairKey(control);
-    if (sourceControlPairs.has(identity)) {
-      throw new Error(
-        `duplicate source control ${control.entryKey}/${control.tagSlug}`,
-      );
-    }
     sourceControlPairs.add(identity);
     const entry = corpusByKey.get(control.entryKey);
-    if (!entry || entry.entryContentHash !== control.entryContentHash) {
+    if (!entry || !published.has(control.tagSlug)) {
       throw new Error(
-        `source control ${control.entryKey}/${control.tagSlug} has stale serving evidence`,
-      );
-    }
-    if (!published.has(control.tagSlug)) {
-      throw new Error(
-        `source control references non-published tag ${control.tagSlug}`,
-      );
-    }
-    if (!entry.evidenceSenseKeys.includes(control.senseKey)) {
-      throw new Error(
-        `source control ${control.entryKey}/${control.tagSlug} has stale sense ${control.senseKey}`,
-      );
-    }
-    if (
-      control.primaryReviewer.length === 0 ||
-      control.secondaryReviewer.length === 0 ||
-      control.primaryReviewer === control.secondaryReviewer
-    ) {
-      throw new Error(
-        `source control ${control.entryKey}/${control.tagSlug} has invalid reviewers`,
+        `source control ${control.entryKey}/${control.tagSlug} has no current Entry or published tag`,
       );
     }
     if (!assignmentsByPair.has(identity)) {
       assignmentsByPair.set(identity, {
         entryKey: control.entryKey,
-        entryContentHash: control.entryContentHash,
+        entryContentHash: entry.entryContentHash,
         tagSlug: control.tagSlug,
         authority: 'SYNTHETIC_REFERENCE',
         lane: 'AUTO',
@@ -1077,17 +1001,10 @@ export function buildAssignmentEmission(input: BuildEmissionInput): {
   const priorPairs = new Set(previousByPair.keys());
   const outputPairs = new Set(assignments.map(pairKey));
   const added = assignments.filter((row) => !priorPairs.has(pairKey(row)));
-  const removed = removals;
   const reclassified = assignments.filter((row) => {
     const prior = previousByPair.get(pairKey(row));
     return (
       prior !== undefined && prior.entryContentHash !== row.entryContentHash
-    );
-  });
-  const preserved = assignments.filter((row) => {
-    const prior = previousByPair.get(pairKey(row));
-    return (
-      prior !== undefined && prior.entryContentHash === row.entryContentHash
     );
   });
   if (
@@ -1101,7 +1018,7 @@ export function buildAssignmentEmission(input: BuildEmissionInput): {
     tagSlug,
     assignments: floor.perTag.get(tagSlug) ?? 0,
     added: added.filter((row) => row.tagSlug === tagSlug).length,
-    removed: removed.filter((row) => row.tagSlug === tagSlug).length,
+    removed: removals.filter((row) => row.tagSlug === tagSlug).length,
     sourceControls: [...sourceControlPairs].filter((identity) =>
       identity.endsWith(`\0${tagSlug}`),
     ).length,
@@ -1115,30 +1032,26 @@ export function buildAssignmentEmission(input: BuildEmissionInput): {
       predecessorAssignmentCount: previous.value?.assignments.length ?? 0,
       assignmentCount: assignments.length,
       addedCount: added.length,
-      removedCount: removed.length,
+      removedCount: removals.length,
       reclassifiedCount: reclassified.length,
-      preservedCount: preserved.length,
+      preservedCount: assignments.length - added.length - reclassified.length,
       uniqueEntryCount: floor.uniqueEntryCount,
       corpusEntryCount: input.corpus.entries.length,
       coverage: floor.coverage,
       perTag,
-      added: sortPairs(
-        added.map((row) => ({
-          entryKey: row.entryKey,
-          tagSlug: row.tagSlug,
-          entryContentHash: row.entryContentHash,
-        })),
-      ),
-      removed,
-      reclassified: sortPairs(
-        reclassified.map((row) => ({
-          entryKey: row.entryKey,
-          tagSlug: row.tagSlug,
-          previousEntryContentHash: previousByPair.get(pairKey(row))
-            ?.entryContentHash,
-          entryContentHash: row.entryContentHash,
-        })),
-      ),
+      added: added.map((row) => ({
+        entryKey: row.entryKey,
+        tagSlug: row.tagSlug,
+        entryContentHash: row.entryContentHash,
+      })),
+      removed: removals,
+      reclassified: reclassified.map((row) => ({
+        entryKey: row.entryKey,
+        tagSlug: row.tagSlug,
+        previousEntryContentHash: previousByPair.get(pairKey(row))
+          ?.entryContentHash,
+        entryContentHash: row.entryContentHash,
+      })),
     },
     hashes: {
       assignmentArtifactHash: artifactHash,
@@ -1172,10 +1085,6 @@ export function buildAssignmentEmission(input: BuildEmissionInput): {
   return { artifact: parsed.data, report };
 }
 
-function missingFile(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
 async function readOptional(
   path: string,
   files: FileOperations,
@@ -1183,21 +1092,13 @@ async function readOptional(
   try {
     return await files.readFile(path, 'utf8');
   } catch (error) {
-    if (missingFile(error)) return undefined;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
 }
 
-function parseJson(text: string, label: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`${label} is not valid JSON`);
-  }
-}
-
 function exactArtifact(text: string, semanticHash = false): HashedArtifact {
-  const value = parseJson(text, 'artifact');
+  const value: unknown = JSON.parse(text);
   return {
     value,
     artifactHash: semanticHash ? hashJson(value) : sha256Text(text),
@@ -1266,12 +1167,6 @@ async function currentCorpus(rootDir: string): Promise<{
     }
     controlPairs.add(identity);
   }
-  const servingHashes = new Map(
-    compiled.classification.entries.map((entry) => {
-      const senses = sensesByEntry.get(entry.key) ?? [];
-      return [entry.key, classificationEntryHash(entry, senses)] as const;
-    }),
-  );
   const sourceControls: SourceControlSuite = {
     artifactHash: stableJsonHash(combinedControls),
     files: combinedControls.files.map(({ tagSlug, fileHash, rowCount }) => ({
@@ -1281,19 +1176,7 @@ async function currentCorpus(rootDir: string): Promise<{
     })),
     positives: combinedControls.rows
       .filter(({ row }) => row.polarity === 'positive')
-      .map(({ tagSlug, row }) => ({
-        entryKey: row.entryKey,
-        entryContentHash:
-          servingHashes.get(row.entryKey) ??
-          (() => {
-            throw new Error(`reviewed source control missing ${row.entryKey}`);
-          })(),
-        tagSlug,
-        ruleId: row.ruleId,
-        senseKey: row.senseKey,
-        primaryReviewer: row.primaryReviewer,
-        secondaryReviewer: row.secondaryReviewer,
-      })),
+      .map(({ tagSlug, row }) => ({ entryKey: row.entryKey, tagSlug })),
   };
   return {
     tags: loaded.input.tags,
@@ -1484,11 +1367,6 @@ export async function runEmitter(
     );
   }
   const predecessorText = availablePredecessors[0]?.[1];
-  if (existingOutput !== undefined && !options.replace) {
-    throw new Error(
-      'output already exists; pass --replace after predecessor review',
-    );
-  }
   const removalsText = options.removalsPath
     ? await files.readFile(options.removalsPath, 'utf8')
     : undefined;

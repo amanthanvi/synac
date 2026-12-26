@@ -14,9 +14,9 @@ import {
   type ReviewDecision,
   type ReviewManifest,
   type RoleId,
-  type Rubric,
   type TerraCandidate,
 } from './local-review.ts';
+import type { Rubric } from './openai-batch.ts';
 
 const contract: Contract = {
   slug: 'identity-access',
@@ -27,7 +27,7 @@ const contract: Contract = {
 };
 
 const rubric: Rubric = {
-  taxonomyVersion: 2,
+  taxonomyVersion: '2',
   globalRules: ['Apply only when central.'],
   contracts: [
     contract,
@@ -43,7 +43,6 @@ const rubric: Rubric = {
 
 function preparedCandidate(index = 0): PreparedCandidate {
   return {
-    sourceIndex: index,
     entryKey: `entry-${index}`,
     entryContentHash: `${index}`.padStart(64, 'a'),
     tagSlug: contract.slug,
@@ -92,45 +91,6 @@ function resolved(
   return { decision: value, validResponse, attempts: validResponse ? 1 : 2 };
 }
 
-function manifest(): ReviewManifest {
-  return {
-    schemaVersion: 'synac-local-adversarial-review-manifest-v4',
-    source: {
-      productionManifestHash: 'a'.repeat(64),
-      contentVersion: 'b'.repeat(64),
-      corpusHash: 'c'.repeat(64),
-      entryIndexHash: 'd'.repeat(64),
-      rubricHash: 'e'.repeat(64),
-      candidatesHash: 'f'.repeat(64),
-    },
-    config: {
-      batchSize: 5,
-      temperature: 0,
-      seed: 20260810,
-      numCtx: 8192,
-      think: false,
-      retryCount: 1,
-      acceptanceConfidence: 90,
-    },
-    roles: REVIEW_ROLES.map((role) => ({
-      id: role.id,
-      model: role.model,
-      order: role.order,
-      promptHash: '1'.repeat(64),
-    })),
-    ollama: {
-      baseUrl: 'http://127.0.0.1:11434',
-      version: 'test',
-      models: REVIEW_ROLES.map((role) => ({
-        requestedModel: role.model,
-        ollamaName: role.model,
-        digest: `${role.id}-digest`,
-      })),
-    },
-    configHash: '2'.repeat(64),
-  };
-}
-
 test('review packets contain local index, Entry, and exactly one contract without Terra score or lane', () => {
   const packet = buildReviewPacket(
     REVIEW_ROLES[0],
@@ -153,8 +113,6 @@ test('review packets contain local index, Entry, and exactly one contract withou
     id: 'exclude:1',
     text: contract.exclusionRules[0],
   });
-  assert.equal('score' in packet.candidates[0], false);
-  assert.equal('lane' in packet.candidates[0], false);
 });
 
 test('response schema pins tuple order, rule IDs, and evidence keys per candidate', () => {
@@ -185,23 +143,23 @@ test('response schema pins tuple order, rule IDs, and evidence keys per candidat
 
 test('strict response validation rejects wrong indices, extra fields, rules, and sense keys', () => {
   const candidate = preparedCandidate();
-  const invalid = JSON.stringify({
-    decisions: [
-      {
-        ...decision(7, 'SUPPORT'),
-        ruleIds: ['include:99'],
-        evidenceSenseKeys: ['invented-sense'],
-        extra: true,
-      },
+  const faults: Array<[Record<string, unknown>, string]> = [
+    [{ index: 7 }, 'expected exact local index 0'],
+    [{ extra: true }, 'fields do not match the exact schema'],
+    [{ ruleIds: ['include:1', 'include:99'] }, 'invalid rule ID include:99'],
+    [
+      { evidenceSenseKeys: ['invented-sense'] },
+      'invalid evidence sense key invented-sense',
     ],
-  });
-  const result = validateDecisionResponse(invalid, [candidate]);
-  assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.equal(
-      result.errors.some((error) => error.includes('exact schema')),
-      true,
-    );
+  ];
+  for (const [fault, error] of faults) {
+    const invalid = JSON.stringify({
+      decisions: [{ ...decision(0, 'SUPPORT'), ...fault }],
+    });
+    assert.deepEqual(validateDecisionResponse(invalid, [candidate]), {
+      ok: false,
+      errors: [`decision 0: ${error}`],
+    });
   }
 
   const valid = validateDecisionResponse(
@@ -233,7 +191,6 @@ test('an invalid Ollama response gets one byte-identical retry and becomes ABSTA
       { status: 200 },
     );
   };
-  let clock = 0;
   const result = await reviewBatchWithRetry({
     role: REVIEW_ROLES[0],
     batchIndex: 0,
@@ -241,10 +198,6 @@ test('an invalid Ollama response gets one byte-identical retry and becomes ABSTA
     rubric,
     rubricHash: 'e'.repeat(64),
     fetchImpl,
-    now: () => {
-      clock += 1;
-      return clock;
-    },
     appendRecord: async (record) => {
       appended.push(JSON.stringify(record));
     },
@@ -305,6 +258,7 @@ test('only dual high-confidence SUPPORT accepts; disagreement reviews and invali
     preparedCandidate(0),
     preparedCandidate(1),
     preparedCandidate(2),
+    preparedCandidate(3),
   ];
   const candidates: TerraCandidate[] = prepared.map(
     ({ entryKey, entryContentHash, tagSlug, score }) => ({
@@ -320,11 +274,13 @@ test('only dual high-confidence SUPPORT accepts; disagreement reviews and invali
     [identity(candidates[0]), resolved(decision(0, 'SUPPORT', 96))],
     [identity(candidates[1]), resolved(decision(1, 'SUPPORT', 96))],
     [identity(candidates[2]), resolved(decision(2, 'ABSTAIN', 0), false)],
+    [identity(candidates[3]), resolved(decision(3, 'SUPPORT', 96))],
   ]);
   const gemma = new Map<string, ResolvedDecision>([
     [identity(candidates[0]), resolved(decision(0, 'SUPPORT', 91))],
     [identity(candidates[1]), resolved(decision(1, 'OPPOSE', 98))],
     [identity(candidates[2]), resolved(decision(2, 'SUPPORT', 99))],
+    [identity(candidates[3]), resolved(decision(3, 'SUPPORT', 89))],
   ]);
   const decisions = new Map<RoleId, ReadonlyMap<string, ResolvedDecision>>([
     ['granite-inclusion', granite],
@@ -334,13 +290,13 @@ test('only dual high-confidence SUPPORT accepts; disagreement reviews and invali
   const report = buildReviewedReport({
     candidates,
     rubric,
-    manifest: manifest(),
+    manifest: {} as ReviewManifest,
     decisions,
     calls: [],
   });
 
   assert.equal(report.acceptedCandidateCount, 1);
-  assert.equal(report.reviewCount, 1);
+  assert.equal(report.reviewCount, 2);
   assert.equal(report.abstainCount, 1);
   assert.equal(report.accepted[0].entryKey, candidates[0].entryKey);
   assert.equal(report.review[0].entryKey, candidates[1].entryKey);

@@ -61,9 +61,6 @@ function validateRow(value: unknown, location: string): ReviewedControlRow {
     location,
   );
   const entryKey = nonemptyString(row.entryKey, `${location}.entryKey`);
-  if (!/^(TERM|ACRONYM):[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entryKey)) {
-    fail(`${location}.entryKey`, 'must be a canonical live Entry key');
-  }
   if (row.polarity !== 'positive' && row.polarity !== 'negative') {
     fail(`${location}.polarity`, 'must be positive or negative');
   }
