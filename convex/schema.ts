@@ -64,6 +64,9 @@ export const generationCountsValidator = v.object({
   tagRedirects: v.number(),
 });
 
+/** How far one entry type's slug list has been built. */
+const slugListProgress = v.object({ count: v.number(), lastSlug: v.string() });
+
 // Fields added after the first production generation are optional so a
 // schema push validates rows the next sync replaces; the sync always writes
 // them and readers fall back to defaults.
@@ -291,6 +294,31 @@ export default defineSchema({
   })
     .index('by_fromSlug', ['fromSlug'])
     .index('by_syncVersion_and_fromSlug', ['syncVersion', 'fromSlug'])
+    .index('by_syncVersion', ['syncVersion']),
+
+  // Every slug of a generation in slug order, so that list readers do not load
+  // whole entries. `slugLists` proves that the chunks are complete. Both are
+  // tables of their own, not fields on `syncMeta`, so that a rollback to a
+  // schema without them still validates.
+  slugLists: defineTable({
+    ready: v.boolean(),
+    TERM: slugListProgress,
+    ACRONYM: slugListProgress,
+    syncVersion: v.string(),
+  }).index('by_syncVersion', ['syncVersion']),
+
+  slugChunks: defineTable({
+    entryType,
+    /** Position of the first slug in the whole list. */
+    start: v.number(),
+    slugs: v.array(v.object({ slug: v.string(), updatedAt: v.number() })),
+    syncVersion: v.string(),
+  })
+    .index('by_syncVersion_and_entryType_and_start', [
+      'syncVersion',
+      'entryType',
+      'start',
+    ])
     .index('by_syncVersion', ['syncVersion']),
 
   syncMeta: defineTable({

@@ -2,9 +2,11 @@
 
 Deployment is continuous. Every push to `main` triggers the `Deploy` workflow,
 which runs the full repository gate, deploys the Convex functions, syncs the
-compiled content, waits for stale-row pruning to converge, and then asks the
-web app to revalidate its cached pages. A failed gate or a non-convergent sync
-never reports a successful content deployment. Vercel builds the web app from
+compiled content, waits until stale rows are pruned and the stored lists are
+ready, and then asks the web app to revalidate its cached pages. A failed gate or
+a non-convergent sync never reports a successful content deployment. If the sync
+stops with `listsReady=false`, the new content is live and correct but some pages
+are slow. The next sync builds the lists again. Vercel builds the web app from
 `main` independently.
 
 The revalidate step is the last one. It sends `POST` to

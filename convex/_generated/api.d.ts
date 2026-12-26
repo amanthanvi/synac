@@ -10,6 +10,7 @@
 
 import type * as lib_contentGeneration from "../lib/contentGeneration.js";
 import type * as lib_serviceKey from "../lib/serviceKey.js";
+import type * as lib_slugLists from "../lib/slugLists.js";
 import type * as publicBrowse from "../publicBrowse.js";
 import type * as publicEntries from "../publicEntries.js";
 import type * as rateLimit from "../rateLimit.js";
@@ -28,6 +29,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   "lib/contentGeneration": typeof lib_contentGeneration;
   "lib/serviceKey": typeof lib_serviceKey;
+  "lib/slugLists": typeof lib_slugLists;
   publicBrowse: typeof publicBrowse;
   publicEntries: typeof publicEntries;
   rateLimit: typeof rateLimit;

@@ -1,9 +1,16 @@
 import { v, type Infer } from 'convex/values';
 import { internalMutation, internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
-import type { MutationCtx } from './_generated/server';
+import type { MutationCtx, QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { stablePayloadHash } from './lib/contentGeneration';
+import {
+  appendSlugs,
+  finishSlugLists,
+  hasSlugLists,
+  rebuildSlugListsStep,
+  startSlugLists,
+} from './lib/slugLists';
 import {
   attestationValidator,
   citationValidator,
@@ -135,7 +142,7 @@ const batchEnvelope = {
   batchHash: v.string(),
 };
 
-async function contentMeta(ctx: MutationCtx) {
+async function contentMeta(ctx: Pick<QueryCtx, 'db'>) {
   return await ctx.db
     .query('syncMeta')
     .withIndex('by_key', (q) => q.eq('key', 'content'))
@@ -232,6 +239,8 @@ export const begin = internalMutation({
 
     const existing = await contentMeta(ctx);
     if (existing?.contentVersion === args.syncVersion && !existing.pending) {
+      if (!(await hasSlugLists(ctx, args.syncVersion)))
+        await scheduleSlugLists(ctx, args.syncVersion);
       return {
         alreadyCurrent: true,
         nextBatchOrdinal: args.batchHashes.length,
@@ -288,6 +297,7 @@ export const begin = internalMutation({
         pending,
       });
     }
+    await startSlugLists(ctx, args.syncVersion);
     return { alreadyCurrent: false, nextBatchOrdinal: 0 };
   },
 });
@@ -547,6 +557,7 @@ export const upsertEntries = internalMutation({
         sourceAdditions[sourceSlug] = (sourceAdditions[sourceSlug] ?? 0) + 1;
       }
     }
+    await appendSlugs(ctx, args.syncVersion, args.rows);
     await finishBatch(
       ctx,
       verified.meta,
@@ -682,6 +693,8 @@ const PRUNE_TABLES = [
   'relationships',
   'redirects',
   'tagRedirects',
+  'slugLists',
+  'slugChunks',
 ] as const;
 
 const PRUNE_BATCH = 200;
@@ -730,12 +743,47 @@ export const commit = internalMutation({
       prunePending: needsPrune,
       pending: undefined,
     });
+    const listed = await finishSlugLists(
+      ctx,
+      args.syncVersion,
+      pending.expectedCounts.entries,
+    );
+    if (!listed) await scheduleSlugLists(ctx, args.syncVersion);
     if (needsPrune) {
       await ctx.scheduler.runAfter(0, internal.sync.pruneBatch, {
         syncVersion: args.syncVersion,
       });
     }
     return null;
+  },
+});
+
+/**
+ * Fills the active generation's slug lists. They are missing when functions
+ * without them staged the content, and readers walk the entries until this
+ * finishes. It continues a rebuild that is already running.
+ */
+async function scheduleSlugLists(
+  ctx: MutationCtx,
+  syncVersion: string,
+): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.sync.rebuildSlugLists, {
+    syncVersion,
+  });
+}
+
+export const rebuildSlugLists = internalMutation({
+  args: { syncVersion: v.string() },
+  handler: async (ctx, args) => {
+    const meta = await contentMeta(ctx);
+    if (meta?.contentVersion !== args.syncVersion) return { ready: false };
+    const step = await rebuildSlugListsStep(
+      ctx,
+      args.syncVersion,
+      meta.entryCount,
+    );
+    if (step === 'more') await scheduleSlugLists(ctx, args.syncVersion);
+    return { ready: step === 'done' };
   },
 });
 
@@ -838,9 +886,13 @@ export const pruneBatch = internalMutation({
 export const status = internalQuery({
   args: {},
   handler: async (ctx) => {
-    return await ctx.db
-      .query('syncMeta')
-      .withIndex('by_key', (q) => q.eq('key', 'content'))
-      .unique();
+    const meta = await contentMeta(ctx);
+    if (!meta) return null;
+    return {
+      ...meta,
+      /** `false` while readers of the active content use the slow route. */
+      listsReady:
+        !meta.contentVersion || (await hasSlugLists(ctx, meta.contentVersion)),
+    };
   },
 });

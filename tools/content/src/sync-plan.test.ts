@@ -249,6 +249,9 @@ describe('isSyncConverged', () => {
     expect(isSyncConverged({})).toBe(true);
     expect(isSyncConverged({ prunePending: false })).toBe(true);
     expect(isSyncConverged({ prunePending: true })).toBe(false);
+    expect(isSyncConverged({ prunePending: false, listsReady: false })).toBe(
+      false,
+    );
   });
 
   test('recognizes a commit that succeeded despite a failed client response', () => {

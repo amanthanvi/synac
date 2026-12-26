@@ -4,7 +4,11 @@ import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
 
 import { api } from '../../../../convex/_generated/api';
-import { collectEntrySlugs, type EntrySlugRecord } from './sitemapEntries';
+import {
+  collectEntrySlugs,
+  type EntrySitemapPage,
+  type EntrySlugRecord,
+} from './sitemapEntries';
 
 export type EntryType = 'TERM' | 'ACRONYM';
 export type BrowseSort = 'title' | 'updated';
@@ -247,20 +251,39 @@ export const readSourceSlugs = cache(
   ),
 );
 
-export const readEntrySlugs: (
+function fetchEntrySlugsPage(
   entryType: EntryType,
-) => Promise<EntrySlugRecord[]> = cache(
-  cached('sitemap.entrySlugs', (entryType: EntryType) =>
+  cursor: string | null,
+  expectedVersion: string | null,
+): Promise<EntrySitemapPage> {
+  return getClient().query(api.sitemap.entrySlugsPage, {
+    entryType,
+    paginationOpts: { numItems: 500, cursor },
+    expectedVersion,
+  });
+}
+
+const readEntrySlugsPage = cached(
+  'sitemap.entrySlugsPage',
+  fetchEntrySlugsPage,
+);
+
+/**
+ * Cached page by page, because Next drops a cached item above 2 MB. Every page
+ * after the first is cached under the generation of the first, so one list
+ * cannot mix two generations.
+ */
+export const readEntrySlugs = cache(
+  (entryType: EntryType): Promise<EntrySlugRecord[]> =>
     collectEntrySlugs({
       entryType,
-      fetchPage: ({ cursor, expectedVersion }) =>
-        getClient().query(api.sitemap.entrySlugsPage, {
+      fetchPage: ({ cursor, expectedVersion, fresh }) =>
+        (fresh ? fetchEntrySlugsPage : readEntrySlugsPage)(
           entryType,
-          paginationOpts: { numItems: 500, cursor },
+          cursor,
           expectedVersion,
-        }),
+        ),
     }),
-  ),
 );
 
 /** Rate limiting is a write, so it never touches the content cache. */
