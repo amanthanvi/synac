@@ -1,7 +1,6 @@
 import { hashCanonical } from './canonical.ts';
 import type {
   ClassificationEntry,
-  CorpusSnapshot,
   HashedClassificationEntry,
 } from './types.ts';
 
@@ -71,18 +70,4 @@ export function compileClassificationEntries(
       return { entry: payload, entryHash: hashCanonical(payload) };
     })
     .sort((a, b) => a.entry.key.localeCompare(b.entry.key));
-}
-
-export function corpusSnapshot(
-  contentVersion: string,
-  entries: readonly HashedClassificationEntry[],
-): CorpusSnapshot {
-  const core = {
-    schemaVersion: 'synac-classification-corpus-v1' as const,
-    contentVersion,
-    entries: [...entries].sort((a, b) =>
-      a.entry.key.localeCompare(b.entry.key),
-    ),
-  };
-  return { ...core, corpusHash: hashCanonical(core) };
 }

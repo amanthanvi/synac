@@ -49,8 +49,8 @@ CI comparison locally.
 
 Tag classification is an offline, one-off GitOps operation. It has no schedule
 and no request-time model dependency. Transport request/response files and raw
-review events stay ignored or in the external sealed store; only reviewed
-assignments, manifests, hashes, and aggregate reports enter Git.
+review events stay ignored; only reviewed assignments, manifests, hashes, and
+aggregate reports enter Git.
 
 1. Prepare and run the pinned classifier generation under
    `experiments/tagging/production-backfill/`.
