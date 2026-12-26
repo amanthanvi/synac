@@ -12,11 +12,14 @@ import {
   extractFirstById,
   extractHrefById,
   extractHrefPaths,
+  lastPathSegment,
 } from '../html.js';
 import {
   conditionalHeaders,
   documentValidators,
+  isGone,
   reusePreviousDocument,
+  unlistedPreviousUrls,
 } from '../net/conditional.js';
 import {
   finalizeBundle,
@@ -88,6 +91,9 @@ function collectVariants(html: string): RawVariant[] {
  * aliases; everything else is demoted to a SEE_ALSO relationship.
  */
 function isAbbreviationRelation(variantText: string, title: string): boolean {
+  // "Certificate Authority (CA)" names its own short form.
+  if (normalizeTitle(title).endsWith(` (${normalizeTitle(variantText)})`))
+    return true;
   if (isInitialism(title) && variantText.includes(' ')) return true;
   return isInitialismOf(variantText, title);
 }
@@ -185,12 +191,11 @@ export function parseNistTermPage(html: string): ParsedNistTerm | null {
 
 /** Stable natural id for a term page, derived from the /glossary/term/<segment> URL path. */
 export function termSlugFromUrl(termUrl: string): string | null {
-  const segment =
-    new URL(termUrl, TERM_URL_BASE).pathname.split('/').filter(Boolean).pop() ??
-    '';
-  const slug = slugify(decodeURIComponent(segment));
+  const slug = slugify(lastPathSegment(new URL(termUrl, TERM_URL_BASE)));
   return slug || null;
 }
+
+const documentKeyFor = (slug: string) => `term-${slug}`;
 
 export async function runNistGlossary(
   ctx: AdapterContext,
@@ -255,6 +260,9 @@ export async function runNistGlossary(
     }
     collectTermUrls(res.body.toString('utf8'));
   }
+  if (termUrls.length === 0) {
+    throw new Error(`NIST glossary index lists no terms: ${indexUrl}`);
+  }
 
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const documents: DraftDocument[] = [
@@ -271,8 +279,17 @@ export async function runNistGlossary(
   const entries: DraftEntry[] = [];
   const seeAlsoBySlug = new Map<string, string[]>();
   const seenEntryKeys = new Set<string>();
+  let readPages = 0;
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
-  const termsToFetch = termUrls.slice(0, ctx.maxItems);
+  const listedTerms = termUrls.slice(0, ctx.maxItems);
+  const listedKeys = new Set([
+    INDEX_DOCUMENT_KEY,
+    ...listedTerms.map((url) => documentKeyFor(termSlugFromUrl(url) ?? '')),
+  ]);
+  const termsToFetch = [
+    ...listedTerms,
+    ...unlistedPreviousUrls(ctx.previous, listedKeys),
+  ];
   const fetchedTerms = termsToFetch.map((termUrl) => ({
     termUrl,
     result: undefined as Awaited<ReturnType<typeof fetchPage>> | undefined,
@@ -326,19 +343,43 @@ export async function runNistGlossary(
       throw new Error(
         `NIST glossary term fetch produced no result for ${termUrl}`,
       );
-    if (res.status === 304) {
-      // Unchanged since the previous bundle: carry that run's document and the
-      // entries citing it forward instead of reparsing a page we did not fetch.
-      // Their see-also targets rejoin the pass below, which drops any target
-      // this run did not ingest.
-      const reused = reusePreviousDocument(ctx.previous, termUrl);
-      if (reused && !seenDocumentKeys.has(reused.document.key)) {
+    if (isGone(res.status)) continue;
+
+    const termSlug = termSlugFromUrl(termUrl);
+    if (!termSlug) continue;
+    const documentKey = documentKeyFor(termSlug);
+    const parsed =
+      res.status === 200 ? parseNistTermPage(res.body.toString('utf8')) : null;
+    if (!parsed) {
+      // Unchanged (304), failing, or unreadable: carry the previous run's
+      // document and the entries citing it forward. Their see-also targets
+      // rejoin the pass below, which drops any target this run did not ingest.
+      const reused = reusePreviousDocument(
+        ctx.previous,
+        termUrl,
+        documentKey,
+        ADAPTER_VERSION,
+      );
+      const kept = (reused?.entries ?? []).filter(
+        (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
+      );
+      if (res.status === 304) readPages += 1;
+      else if (kept.length > 0 || res.status !== 200) {
+        console.warn(
+          `[nist-glossary] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${termUrl}: ${
+            res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
+          }`,
+        );
+      }
+      if (
+        reused &&
+        kept.length > 0 &&
+        !seenDocumentKeys.has(reused.document.key)
+      ) {
         seenDocumentKeys.add(reused.document.key);
         documents.push(reused.document);
-        for (const entry of reused.entries) {
-          const reusedKey = `${entry.entryType}:${entry.slug}`;
-          if (seenEntryKeys.has(reusedKey)) continue;
-          seenEntryKeys.add(reusedKey);
+        for (const entry of kept) {
+          seenEntryKeys.add(`${entry.entryType}:${entry.slug}`);
           seeAlsoBySlug.set(
             entry.slug,
             entry.relationships.map((relationship) => relationship.toSlug),
@@ -348,19 +389,13 @@ export async function runNistGlossary(
       }
       continue;
     }
-    if (res.status !== 200) continue;
 
-    const parsed = parseNistTermPage(res.body.toString('utf8'));
-    if (!parsed) continue;
-
+    readPages += 1;
     const slug = slugify(parsed.title);
     if (!slug) continue;
     const entryKey = `${parsed.entryType}:${slug}`;
     if (seenEntryKeys.has(entryKey)) continue;
 
-    const termSlug = termSlugFromUrl(termUrl);
-    if (!termSlug) continue;
-    const documentKey = `term-${termSlug}`;
     if (seenDocumentKeys.has(documentKey)) continue;
 
     seenEntryKeys.add(entryKey);
@@ -400,6 +435,8 @@ export async function runNistGlossary(
     });
     seeAlsoBySlug.set(slug, parsed.seeAlso);
   }
+
+  if (readPages === 0) throw new Error('no page could be read');
 
   // The content compiler rejects relationships to unknown entries, so a target
   // that this run did not ingest is dropped rather than guessed.

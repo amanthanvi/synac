@@ -5,12 +5,15 @@ import {
   decodeHtmlEntities,
   extractFirstInnerHtmlByClass,
   extractHrefPaths,
+  lastPathSegment,
   stripHtmlTags,
 } from '../html.js';
 import {
   conditionalHeaders,
   documentValidators,
+  isGone,
   reusePreviousDocument,
+  unlistedPreviousUrls,
 } from '../net/conditional.js';
 import {
   finalizeBundle,
@@ -23,6 +26,7 @@ import type { BundleFile } from '@synac/content-tools';
 
 export const ADAPTER_VERSION = 'owasp-vulnerabilities/1.0.0';
 const INDEX_DOCUMENT_KEY = 'owasp-vulnerabilities-index';
+const PAGE_PATH_PREFIX = '/vulnerabilities/';
 const USER_AGENT = 'synac-ingest/1.0 (+https://github.com/amanthanvi/synac)';
 
 export type ParsedOwaspVulnerability = {
@@ -63,13 +67,13 @@ export function parseOwaspVulnerabilityPage(
   return { title, overviewMd: overview };
 }
 
-/** Stable natural id for a vulnerability page, from the /www-community/vulnerabilities/<segment> path. */
+/** Stable natural id for a vulnerability page, from the /vulnerabilities/<segment> path. */
 export function vulnerabilitySlugFromUrl(pageUrl: string): string | null {
-  const segment =
-    new URL(pageUrl).pathname.split('/').filter(Boolean).pop() ?? '';
-  const slug = slugify(decodeURIComponent(segment));
+  const slug = slugify(lastPathSegment(new URL(pageUrl)));
   return slug || null;
 }
+
+const documentKeyFor = (slug: string) => `vuln-${slug}`;
 
 export async function runOwaspVulnerabilities(
   ctx: AdapterContext,
@@ -97,7 +101,7 @@ export async function runOwaspVulnerabilities(
       },
     });
 
-  const indexUrl = new URL('/www-community/vulnerabilities', origin).toString();
+  const indexUrl = new URL(PAGE_PATH_PREFIX, origin).toString();
   const indexRes = await fetchPage(indexUrl);
   if (indexRes.status !== 200) {
     throw new Error(
@@ -106,7 +110,7 @@ export async function runOwaspVulnerabilities(
   }
 
   const indexHtml = indexRes.body.toString('utf8');
-  const hrefs = extractHrefPaths(indexHtml, '/www-community/vulnerabilities/');
+  const hrefs = extractHrefPaths(indexHtml, PAGE_PATH_PREFIX);
 
   const seen = new Set<string>();
   const pageUrls: string[] = [];
@@ -116,6 +120,23 @@ export async function runOwaspVulnerabilities(
     seen.add(abs);
     pageUrls.push(abs);
     if (pageUrls.length >= ctx.maxItems) break;
+  }
+  if (pageUrls.length === 0) {
+    throw new Error(
+      `OWASP vulnerabilities index lists no vulnerability pages: ${indexUrl}`,
+    );
+  }
+  const listedKeys = new Set([
+    INDEX_DOCUMENT_KEY,
+    ...pageUrls.map((url) =>
+      documentKeyFor(vulnerabilitySlugFromUrl(url) ?? ''),
+    ),
+  ]);
+  // The previous bundle may hold addresses from before the site moved hosts, and
+  // only the current host may be fetched, so keep the page name and rebase it.
+  for (const url of unlistedPreviousUrls(ctx.previous, listedKeys)) {
+    const page = new URL(url).pathname.split('/').filter(Boolean).pop();
+    if (page) pageUrls.push(new URL(`./${page}`, indexUrl).toString());
   }
 
   const fetchedAt = ctx.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -132,39 +153,61 @@ export async function runOwaspVulnerabilities(
   ];
   const entries: DraftEntry[] = [];
   const seenEntryKeys = new Set<string>();
+  let readPages = 0;
   const seenDocumentKeys = new Set<string>([INDEX_DOCUMENT_KEY]);
 
   for (const pageUrl of pageUrls) {
     const res = await fetchPage(pageUrl, true);
-    if (res.status === 304) {
-      // Unchanged since the previous bundle: carry that run's document and the
-      // entries citing it forward instead of reparsing a page we did not fetch.
-      const reused = reusePreviousDocument(ctx.previous, pageUrl);
-      if (reused && !seenDocumentKeys.has(reused.document.key)) {
+    if (isGone(res.status)) continue;
+
+    const pageSlug = vulnerabilitySlugFromUrl(pageUrl);
+    if (!pageSlug) continue;
+    const documentKey = documentKeyFor(pageSlug);
+    const parsed =
+      res.status === 200
+        ? parseOwaspVulnerabilityPage(res.body.toString('utf8'))
+        : null;
+    if (!parsed) {
+      // Unchanged (304), failing, or unreadable: carry the previous run's
+      // document and the entries citing it forward.
+      const reused = reusePreviousDocument(
+        ctx.previous,
+        pageUrl,
+        documentKey,
+        ADAPTER_VERSION,
+      );
+      const kept = (reused?.entries ?? []).filter(
+        (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
+      );
+      if (res.status === 304) readPages += 1;
+      else if (kept.length > 0 || res.status !== 200) {
+        console.warn(
+          `[owasp-vulnerabilities] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${pageUrl}: ${
+            res.status === 200 ? 'page did not parse' : `HTTP ${res.status}`
+          }`,
+        );
+      }
+      if (
+        reused &&
+        kept.length > 0 &&
+        !seenDocumentKeys.has(reused.document.key)
+      ) {
         seenDocumentKeys.add(reused.document.key);
         documents.push(reused.document);
-        for (const entry of reused.entries) {
-          const reusedKey = `${entry.entryType}:${entry.slug}`;
-          if (seenEntryKeys.has(reusedKey)) continue;
-          seenEntryKeys.add(reusedKey);
+        for (const entry of kept) {
+          seenEntryKeys.add(`${entry.entryType}:${entry.slug}`);
           entries.push(entry);
         }
       }
       continue;
     }
-    if (res.status !== 200) continue;
 
-    const parsed = parseOwaspVulnerabilityPage(res.body.toString('utf8'));
-    if (!parsed) continue;
-
+    readPages += 1;
     const slug = slugify(parsed.title);
     if (!slug) continue;
     const entryKey = `TERM:${slug}`;
     if (seenEntryKeys.has(entryKey)) continue;
 
-    const pageSlug = vulnerabilitySlugFromUrl(pageUrl);
-    if (!pageSlug) continue;
-    const documentKey = `vuln-${pageSlug}`;
     if (seenDocumentKeys.has(documentKey)) continue;
 
     seenEntryKeys.add(entryKey);
@@ -202,6 +245,8 @@ export async function runOwaspVulnerabilities(
       relationships: [],
     });
   }
+
+  if (readPages === 0) throw new Error('no page could be read');
 
   return finalizeBundle({
     source: ctx.source,
