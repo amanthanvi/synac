@@ -87,14 +87,20 @@ export function validateAssignmentHistory(
   return errors;
 }
 
-function git(args: string[], allowFailure = false): string | undefined {
+function git(
+  args: string[],
+  { cwd = repoRoot, optional = false } = {},
+): string {
   const result = spawnSync('git', args, {
-    cwd: repoRoot,
+    cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    // The v2 predecessor includes the whole classification index (>1 MiB).
+    maxBuffer: 32 * 1024 * 1024,
   });
+  if (result.error) throw result.error;
   if (result.status === 0) return result.stdout.trim();
-  if (allowFailure) return undefined;
+  if (optional) return '';
   throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
 }
 
@@ -108,6 +114,18 @@ function parseArtifact(raw: string, label: string): TagAssignmentsFile {
   const parsed = tagAssignmentsFileSchema.safeParse(value);
   if (!parsed.success) throw new Error(`${label}: ${parsed.error.message}`);
   return parsed.data;
+}
+
+export function readPreviousAssignments(
+  base: string,
+  cwd = repoRoot,
+): TagAssignmentsFile | undefined {
+  // Only an absent path means a first generation. A failed blob read must
+  // never bypass the predecessor hash and reviewed-removal checks.
+  if (!git(['ls-tree', '--name-only', base, '--', artifactPath], { cwd }))
+    return undefined;
+  const label = `${base}:${artifactPath}`;
+  return parseArtifact(git(['show', label], { cwd }), label);
 }
 
 function normalizeBaseRef(base: string): string {
@@ -132,7 +150,7 @@ async function main(): Promise<void> {
   const hasExplicitBase = process.argv.includes('--base');
   const localMergeBase =
     !hasExplicitBase && !configuredBase?.trim()
-      ? git(['merge-base', 'HEAD', 'origin/main'], true)
+      ? git(['merge-base', 'HEAD', 'origin/main'], { optional: true })
       : undefined;
   const base = resolveBaseRef(process.argv, configuredBase, localMergeBase);
   const changed = git(['diff', '--name-only', base, '--', artifactPath]);
@@ -145,10 +163,7 @@ async function main(): Promise<void> {
 
   const currentRaw = await readFile(path.join(repoRoot, artifactPath), 'utf8');
   const current = parseArtifact(currentRaw, artifactPath);
-  const previousRaw = git(['show', `${base}:${artifactPath}`], true);
-  const previous = previousRaw
-    ? parseArtifact(previousRaw, `${base}:${artifactPath}`)
-    : undefined;
+  const previous = readPreviousAssignments(base);
   const errors = validateAssignmentHistory(current, previous);
   if (errors.length > 0) {
     for (const error of errors) console.error(`  ✗ ${error}`);

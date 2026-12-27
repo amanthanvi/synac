@@ -1,9 +1,15 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import type { TagAssignmentsFile } from './model.js';
+import type { TagAssignmentsFileV1, TagAssignmentsFileV2 } from './model.js';
 import { stableJsonHash } from './tagging.js';
 import {
   EMPTY_TREE_SHA,
+  readPreviousAssignments,
   resolveBaseRef,
   validateAssignmentHistory,
 } from './check-tag-history.js';
@@ -11,15 +17,14 @@ import {
 function artifact(
   runId: string,
   pairs: Array<[string, string]>,
-): TagAssignmentsFile {
+): TagAssignmentsFileV2 {
   const thresholds = { malware: 0.98 };
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     taxonomyVersion: '2',
     taxonomyHash: 'a'.repeat(64),
     run: {
       runId,
-      corpusHash: 'b'.repeat(64),
       model: 'test',
       modelHash: 'c'.repeat(64),
       promptHash: 'd'.repeat(64),
@@ -42,8 +47,56 @@ function artifact(
       runId,
     })),
     removals: [],
+    classifiedEntries: pairs.map(([entryKey]) => ({
+      entryKey,
+      entryContentHash: '2'.repeat(64),
+    })),
   };
 }
+
+function legacyArtifact(
+  runId: string,
+  pairs: Array<[string, string]>,
+): TagAssignmentsFileV1 {
+  const current = artifact(runId, pairs);
+  return {
+    schemaVersion: 1,
+    taxonomyVersion: current.taxonomyVersion,
+    taxonomyHash: current.taxonomyHash,
+    run: { ...current.run, corpusHash: 'b'.repeat(64) },
+    assignments: current.assignments,
+    removals: current.removals,
+  };
+}
+
+describe('readPreviousAssignments', () => {
+  it('reads a v2 predecessor larger than the default Git subprocess buffer', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'synac-history-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    try {
+      git('init', '--quiet');
+      const previous = artifact('previous', [['TERM:alpha', 'malware']]);
+      for (let i = 0; i < 9_000; i++) {
+        previous.classifiedEntries.push({
+          entryKey: `TERM:example-${i}`,
+          entryContentHash: '3'.repeat(64),
+        });
+      }
+      const raw = JSON.stringify(previous);
+      expect(Buffer.byteLength(raw)).toBeGreaterThan(1024 * 1024);
+      mkdirSync(join(cwd, 'content'));
+      writeFileSync(join(cwd, 'content/tag-assignments.json'), raw);
+      git('add', 'content/tag-assignments.json');
+      const base = git('write-tree');
+      expect(readPreviousAssignments(base, cwd)).toEqual(previous);
+      expect(readPreviousAssignments(EMPTY_TREE_SHA, cwd)).toBeUndefined();
+      expect(() => readPreviousAssignments('missing-base', cwd)).toThrow();
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('validateAssignmentHistory', () => {
   it('allows the first generation without removals', () => {
@@ -53,6 +106,19 @@ describe('validateAssignmentHistory', () => {
         undefined,
       ),
     ).toEqual([]);
+  });
+
+  it('accepts a schemaVersion 2 successor to a schemaVersion 1 artifact', () => {
+    const previous = legacyArtifact('previous', [['TERM:alpha', 'malware']]);
+    const current = artifact('previous', [['TERM:alpha', 'malware']]);
+    current.run.previousAssignmentsHash = stableJsonHash(previous);
+    expect(validateAssignmentHistory(current, previous)).toEqual([]);
+
+    const dropped = artifact('next', []);
+    dropped.run.previousAssignmentsHash = stableJsonHash(previous);
+    expect(validateAssignmentHistory(dropped, previous)).toEqual([
+      'silent assignment loss: TERM:alpha -> malware',
+    ]);
   });
 
   it('rejects silent loss and a wrong predecessor hash', () => {

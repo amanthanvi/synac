@@ -44,9 +44,8 @@ jobs:
         run: CONVEX_AGENT_MODE=anonymous npx convex dev --once
 
       # The steps below are `pnpm gate`, split for clearer logs. Keep this list
-      # and the `gate` script in package.json identical, with one exception:
-      # CI lints with `lint:strict`. It is the same lint as `pnpm lint`, but it
-      # also fails on warnings, which stay advisory in a local gate.
+      # and the `gate` script in package.json aligned. CI also checks tagging
+      # releases strictly and enforces zero lint warnings.
       - name: Lint (no warnings)
         run: pnpm lint:strict
 
@@ -72,6 +71,20 @@ jobs:
         run: pnpm content:check && pnpm content:history
         env:
           SYNAC_ASSIGNMENTS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+      # A taxonomy or assignment change is a tagging release. Ordinary
+      # content edits can ship while automatic tags await reclassification.
+      - name: Content check (strict, tagging releases)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA" HEAD -- content/tags.json content/tag-assignments.json)
+          if [ -z "$changed" ]; then
+            echo "No taxonomy or assignment change; strict tagging check skipped."
+          else
+            pnpm content:check:strict
+          fi
 
       - name: Build
         run: pnpm build
