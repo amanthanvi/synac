@@ -210,6 +210,13 @@ describe('compileContent', () => {
     expect(sense.definitionText).toBe(
       'A hidden mechanism that bypasses normal authentication.',
     );
+    // Missing optional fields must remain absent from the hashed JSON.
+    expect(
+      classificationEntryHashes(
+        result.classification.entries,
+        result.classification.senses,
+      )['TERM:back-door'],
+    ).toBe('18b133635efcb7dc0a7b95bf18af98302aa1a02678d4dc6ae39af794ae7a774f');
     expect(sense.isPreferred).toBe(true);
     expect(at(sense.citations, 0)).toMatchObject({
       sourceSlug: 'rfc4949',

@@ -44,7 +44,7 @@ const AREAS = {
   ],
   content: [/^content\//, /^tools\/content\//],
   // Check the tagging tools on content changes. Frozen reference quotes
-  // are checked against live entries separately on tagging releases.
+  // are checked separately on tagging releases and reference changes.
   tagging: [/^experiments\/tagging\//, /^content\//, /^tools\/content\//],
 };
 

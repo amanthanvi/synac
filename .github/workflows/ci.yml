@@ -72,8 +72,8 @@ jobs:
         env:
           SYNAC_ASSIGNMENTS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
 
-      # A taxonomy or assignment change is a tagging release. Ordinary
-      # content edits can ship while automatic tags await reclassification.
+      # Tagging releases check both the corpus and live controls. Changes
+      # to the reference harness or its evidence also check live controls.
       - name: Check tagging releases and reference controls
         if: github.event_name == 'pull_request'
         env:
