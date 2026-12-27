@@ -69,10 +69,11 @@ backend that the Convex CLI downloads and runs for you.
 9. `pnpm content:history`
 10. `pnpm build`
 
-CI uses `pnpm lint:strict` for the lint step and adds
-`pnpm content:check:strict` on pull requests that change `content/tags.json`
-or `content/tag-assignments.json`. Run the gate before you push, not after CI
-tells you.
+CI uses `pnpm lint:strict` for the lint step. Pull requests that change
+`content/tags.json` or `content/tag-assignments.json` also run
+`pnpm content:check:strict` and `pnpm tagging:check:live`. Changes to the
+synthetic reference code, controls or benchmark inputs also run the live
+check. Run the gate before pushing.
 
 `pnpm gate` does not run the end-to-end suite. The `Quality` workflow runs
 that.

@@ -74,16 +74,20 @@ jobs:
 
       # A taxonomy or assignment change is a tagging release. Ordinary
       # content edits can ship while automatic tags await reclassification.
-      - name: Content check (strict, tagging releases)
+      - name: Check tagging releases and reference controls
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          changed=$(git diff --name-only "$BASE_SHA" HEAD -- content/tags.json content/tag-assignments.json)
-          if [ -z "$changed" ]; then
-            echo "No taxonomy or assignment change; strict tagging check skipped."
-          else
+          release=$(git diff --name-only "$BASE_SHA" HEAD -- content/tags.json content/tag-assignments.json)
+          reference=$(git diff --name-only "$BASE_SHA" HEAD -- \
+            'experiments/tagging/synthetic-reference/*.ts' \
+            'experiments/tagging/synthetic-reference/*.json' \
+            experiments/tagging/served-model-bakeoff/{input,expected}.json)
+          if [ -n "$release" ]; then
             pnpm content:check:strict
+          fi
+          if [ -n "$release$reference" ]; then
             pnpm tagging:check:live
           fi
 

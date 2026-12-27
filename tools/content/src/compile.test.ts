@@ -210,14 +210,6 @@ describe('compileContent', () => {
     expect(sense.definitionText).toBe(
       'A hidden mechanism that bypasses normal authentication.',
     );
-    // A change to the classification payload could silently drop every
-    // automatic tag. Pin the released serialization independently of the emitter.
-    expect(
-      classificationEntryHashes(
-        result.classification.entries,
-        result.classification.senses,
-      )['TERM:back-door'],
-    ).toBe('18b133635efcb7dc0a7b95bf18af98302aa1a02678d4dc6ae39af794ae7a774f');
     expect(sense.isPreferred).toBe(true);
     expect(at(sense.citations, 0)).toMatchObject({
       sourceSlug: 'rfc4949',
@@ -1508,11 +1500,22 @@ describe('entry presentation fields', () => {
   it('drops a derived summary that repeats the first sense and keeps an override summary', () => {
     const bundle = makeBundle();
     at(bundle.entries, 0).summaryMd = BASE_DEFINITION;
+    const sense = at(at(bundle.entries, 0).senses, 0);
+    sense.label = 'Access control';
+    sense.expandedForm = 'Hidden access mechanism';
     const derived = compileContent(makeInput({ bundles: [bundle] }));
     expect(derived.ok).toBe(true);
     if (!derived.ok) return;
     expect(at(derived.dataset.entries, 0).summaryMd).toBeUndefined();
     expect(at(derived.dataset.entries, 0).summaryText).toBeUndefined();
+    // A repeated summary is hidden on the page but still classified. Pin
+    // the released payload so a compiler edit cannot silently stale all tags.
+    expect(
+      classificationEntryHashes(
+        derived.classification.entries,
+        derived.classification.senses,
+      )['TERM:back-door'],
+    ).toBe('c3af69cc9ecb19703500b1d91f370058c21c157e22ec0c24bf0b072aec7ef7b6');
     expect(at(derived.dataset.entries, 0).snippetText).toBe(
       'A hidden mechanism that bypasses normal authentication.',
     );
