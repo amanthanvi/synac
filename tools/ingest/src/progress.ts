@@ -81,9 +81,15 @@ export async function withProgress<Page extends { url: string }, Result>(
 
     const pages = new Map<string, Page>();
     const pageRecord = z.strictObject({ page: schema });
-    const checked = (value: unknown) => {
+    const checked = (value: unknown, saving?: Page) => {
       const parsed = pageRecord.safeParse(value);
-      if (!parsed.success) throw new Error('Invalid checkpoint page');
+      if (!parsed.success) {
+        // Never log response headers, query strings or unvalidated cache data.
+        const location = saving
+          ? `saving ${JSON.stringify(saving.url.split(/[?#]/)[0]?.slice(0, 256))}`
+          : 'restoring saved pages';
+        throw new Error(`Invalid checkpoint page while ${location}`);
+      }
       return parsed.data;
     };
     let finished: z.infer<typeof completion> | undefined;
@@ -113,7 +119,7 @@ export async function withProgress<Page extends { url: string }, Result>(
       pages,
       finished: !!finished && finished.attempt === file.attempt,
       add(page) {
-        const record = checked({ page });
+        const record = checked({ page }, page);
         append(record);
         pages.set(record.page.url, record.page);
       },

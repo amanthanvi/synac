@@ -10,6 +10,12 @@ describe('unzipSingleFile', () => {
     );
   });
 
+  it('applies the same size limit to uncompressed entries', () => {
+    const stored = zipOf('hello', 0);
+    expect(unzipSingleFile(stored, 5).toString()).toBe('hello');
+    expect(() => unzipSingleFile(stored, 4)).toThrow();
+  });
+
   it('rejects a page, a damaged file and an oversized file', () => {
     expect(() => unzipSingleFile(Buffer.from('<html>'), 100)).toThrow(
       'Not a ZIP archive',

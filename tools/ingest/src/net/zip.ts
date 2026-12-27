@@ -24,6 +24,7 @@ export function unzipSingleFile(archive: Buffer, maxBytes: number): Buffer {
     30 +
     archive.readUInt16LE(local + 26) +
     archive.readUInt16LE(local + 28);
+  if (start + packedSize > entry) throw new Error('Truncated ZIP entry');
   const packed = archive.subarray(start, start + packedSize);
 
   if (method !== STORED && method !== DEFLATED)
@@ -32,6 +33,7 @@ export function unzipSingleFile(archive: Buffer, maxBytes: number): Buffer {
     method === DEFLATED
       ? inflateRawSync(packed, { maxOutputLength: maxBytes })
       : packed;
+  if (body.length > maxBytes) throw new Error('ZIP entry exceeds size limit');
   if (crc32(body) !== expectedCrc) throw new Error('ZIP checksum mismatch');
   return body;
 }

@@ -162,8 +162,36 @@ export function createCrawler(input: {
   const minDelayMs = input.minDelayMs ?? DEFAULT_MIN_DELAY_MS;
   const retryDelaysMs = input.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const robotsByHost = new Map<string, Promise<RobotsRules>>();
-  const nextStartByHost = new Map<string, number>();
+  const lastStartByHost = new Map<string, number>();
+  const turns = new Map<string, Promise<void>>();
   const failuresByHost = new Map<string, number>();
+
+  // Queue starts (not whole responses). Use the actual previous start so
+  // late timers cannot bunch requests and a newly learned delay applies
+  // immediately after the final robots.txt hop.
+  const pacedFetch = (options: SafeFetchOptions, delayMs: number) => {
+    const beforeRequest = async (hostname: string) => {
+      const previous = turns.get(hostname) ?? Promise.resolve();
+      const turn = previous.then(async () => {
+        assertNotRefusing(hostname);
+        const last = lastStartByHost.get(hostname);
+        if (last !== undefined) {
+          const wait = last + delayMs - Date.now();
+          if (wait > 0)
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+        lastStartByHost.set(hostname, Date.now());
+      });
+      turns.set(hostname, turn);
+      await turn;
+      assertNotRefusing(hostname);
+    };
+    if (fetchImpl === safeFetch) return safeFetch(options, beforeRequest);
+    // Injected transports model a single request per call.
+    return beforeRequest(new URL(options.url).hostname).then(() =>
+      fetchImpl(options),
+    );
+  };
 
   // RFC 9309: a 4xx means the site publishes no policy and an HTML page at
   // the path (csrc.nist.gov redirects there) parses to no rules, but a server
@@ -173,7 +201,7 @@ export function createCrawler(input: {
       new Error(`robots.txt unreachable for ${url.hostname}: ${reason}`);
     let response: SafeFetchResult;
     try {
-      response = await fetchImpl({
+      const options: SafeFetchOptions = {
         url: new URL('/robots.txt', url.origin).toString(),
         allowedHosts: [url.hostname],
         // Any type: what the status code says matters, not the body's type.
@@ -182,23 +210,16 @@ export function createCrawler(input: {
         timeoutMs: ROBOTS_TIMEOUT_MS,
         maxBytes: ROBOTS_MAX_BYTES,
         headers: { 'user-agent': input.userAgent },
-      });
+      };
+      response = await (input.paceRobots
+        ? pacedFetch(options, minDelayMs)
+        : fetchImpl(options));
     } catch (error) {
       throw unreachable(error instanceof Error ? error.message : String(error));
     }
     if (response.status >= 500) throw unreachable(`HTTP ${response.status}`);
     if (response.status !== 200) return NO_RULES;
     return parseRobotsTxt(response.body.toString('utf8'));
-  };
-
-  const reserveStart = (hostname: string, delayMs: number): Promise<void> => {
-    const now = Date.now();
-    const startAt = Math.max(now, nextStartByHost.get(hostname) ?? 0);
-    // Reserved synchronously so concurrent callers claim distinct slots.
-    nextStartByHost.set(hostname, startAt + delayMs);
-    const wait = startAt - now;
-    if (wait <= 0) return Promise.resolve();
-    return new Promise((resolve) => setTimeout(resolve, wait));
   };
 
   /** Stops every page of a host at once, including pages waiting for a turn. */
@@ -213,8 +234,6 @@ export function createCrawler(input: {
       const url = new URL(options.url);
       let robots = robotsByHost.get(url.hostname);
       if (!robots) {
-        if (input.paceRobots)
-          nextStartByHost.set(url.hostname, Date.now() + minDelayMs);
         robots = loadRobots(url);
         robotsByHost.set(url.hostname, robots);
       }
@@ -226,13 +245,13 @@ export function createCrawler(input: {
 
       const delayMs = Math.max(minDelayMs, rules.crawlDelayMs ?? 0);
       for (let attempt = 0; ; attempt += 1) {
-        await reserveStart(url.hostname, delayMs);
         assertNotRefusing(url.hostname);
         let response: SafeFetchResult | undefined;
         let error: unknown;
         try {
-          response = await fetchImpl(options);
+          response = await pacedFetch(options, delayMs);
         } catch (caught) {
+          assertNotRefusing(url.hostname);
           error = caught;
         }
 

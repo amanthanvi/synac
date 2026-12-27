@@ -14,12 +14,48 @@ vi.mock('node:dns/promises', () => ({
   },
 }));
 
+import { createCrawler } from './crawl.js';
 import { safeFetch } from './safeFetch.js';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+});
+
+it('paces redirects and honors a longer delay after the last robots request', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  dnsMocks.resolve4.mockResolvedValue(['93.184.216.34']);
+  dnsMocks.resolve6.mockResolvedValue([]);
+  const starts: number[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    starts.push(Date.now());
+    if (url.endsWith('/robots.txt') || url.endsWith('/page'))
+      return Promise.resolve(
+        new Response(null, {
+          status: 302,
+          headers: { location: '/target' },
+        }),
+      );
+    return Promise.resolve(new Response('User-agent: *\nCrawl-delay: 15'));
+  });
+  const crawler = createCrawler({
+    userAgent: 'test',
+    minDelayMs: 10_000,
+    paceRobots: true,
+  });
+  const request = crawler.fetch({
+    url: 'https://example.com/page',
+    allowedHosts: ['example.com'],
+    allowedContentTypePrefixes: ['text/plain'],
+    maxRedirects: 1,
+    timeoutMs: 1000,
+    maxBytes: 1024,
+  });
+  await vi.advanceTimersByTimeAsync(41_000);
+  await request;
+  expect(starts).toEqual([0, 10_000, 25_000, 40_000]);
 });
 
 describe('safeFetch response timeout', () => {

@@ -7,17 +7,21 @@ export const INDEX_URL = `${ORIGIN}/glossary`;
 export const ROBOTS_URL = `${ORIGIN}/robots.txt`;
 export const EXPORT_URL = `${ORIGIN}/csrc/media/glossary/glossary-export.zip`;
 
-/** A ZIP archive holding one deflated file named `f`. */
-export function zipOf(text: string): Buffer {
+/** A ZIP archive holding one file named `f`. */
+export function zipOf(text: string, method: 0 | 8 = 8): Buffer {
   const body = Buffer.from(text);
-  const packed = deflateRawSync(body);
+  const packed = method === 0 ? body : deflateRawSync(body);
   const local = Buffer.alloc(31);
   local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(method, 8);
+  local.writeUInt32LE(crc32(body), 14);
+  local.writeUInt32LE(packed.length, 18);
+  local.writeUInt32LE(body.length, 22);
   local.writeUInt16LE(1, 26);
   local.write('f', 30);
   const entry = Buffer.alloc(47);
   entry.writeUInt32LE(0x02014b50, 0);
-  entry.writeUInt16LE(8, 10);
+  entry.writeUInt16LE(method, 10);
   entry.writeUInt32LE(crc32(body), 16);
   entry.writeUInt32LE(packed.length, 20);
   entry.writeUInt32LE(body.length, 24);

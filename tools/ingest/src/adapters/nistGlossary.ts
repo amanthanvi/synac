@@ -72,8 +72,9 @@ const field = z
   .string()
   .max(8192)
   .regex(/^[^\r\n]*$/);
+const checkpointUrl = field.startsWith(TERM_URL_BASE + TERM_PATH_PREFIX);
 const checkpointPage = z.strictObject({
-  url: field.startsWith(TERM_URL_BASE + TERM_PATH_PREFIX),
+  url: checkpointUrl,
   status: z.union([z.literal(200), z.literal(304)]),
   contentType: field,
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -81,6 +82,8 @@ const checkpointPage = z.strictObject({
   lastModified: field.nullable(),
   fetchedAt: z.iso.datetime(),
   parsed: termSchema.nullable(),
+  emptyInRun: field.optional(),
+  failedBefore: z.array(checkpointUrl).optional(),
 });
 type NistPage = Omit<z.infer<typeof checkpointPage>, 'status'> & {
   status: number;
@@ -377,18 +380,33 @@ async function crawlGlossary(
   // A term this bundle already has is always checked, whatever the export says.
   const previousKeys = new Set(ctx.previous?.documents.map((doc) => doc.key));
   const previousUrls = new Set(ctx.previous?.documents.map((doc) => doc.url));
+  const known = (url: string) =>
+    previousUrls.has(url) ||
+    previousKeys.has(documentKeyFor(termSlugFromUrl(url) ?? ''));
   const listedToFetch = listedTerms.filter(
-    (url) =>
-      !withoutDefinition.has(termId(url)) ||
-      previousKeys.has(documentKeyFor(termSlugFromUrl(url) ?? '')),
+    (url) => !withoutDefinition.has(termId(url)) || known(url),
   );
   const termsToFetch = [
     ...listedToFetch,
     ...unlistedPreviousUrls(ctx.previous, listedKeys),
   ];
-  const pages = progress?.pages ?? new Map<string, NistPage>();
+  const pages = new Map<string, NistPage>();
   const failures = new Map<string, string>();
-  const queue = termsToFetch.filter((url) => !pages.has(url));
+  const pendingFailures: string[] = [];
+  for (const record of progress?.pages.values() ?? []) {
+    if (
+      record.parsed ||
+      (record.status === 304 && previousUrls.has(record.url)) ||
+      (record.emptyInRun === ctx.progress?.runId && !known(record.url))
+    ) {
+      pages.set(record.url, record);
+      for (const url of record.failedBefore ?? [])
+        failures.set(url, 'failed earlier in this crawl');
+    }
+  }
+  const queue = termsToFetch.filter(
+    (url) => !pages.has(url) && !failures.has(url),
+  );
   const total = termsToFetch.length;
   let nextTermIndex = 0;
   let completedTerms = total - queue.length;
@@ -432,12 +450,22 @@ async function crawlGlossary(
         };
         // A missing page can be a brief outage. Do not persist that answer
         // across jobs, or a resumed crawl could drop it without checking again.
-        const reusable =
-          page.status === 200
-            ? !!page.parsed || !previousUrls.has(termUrl)
-            : page.status === 304 && previousUrls.has(termUrl);
-        if (progress && reusable) progress.add(page);
-        else pages.set(termUrl, page);
+        pages.set(termUrl, page);
+        if (!progress || isGone(page.status)) return;
+        if (page.status === 304 && !previousUrls.has(termUrl)) return;
+        if (page.status === 200 && !page.parsed) {
+          // An empty page after refusals might be part of the same outage.
+          // Recheck the whole sequence if we stop before a usable response.
+          if (known(termUrl) || pendingFailures.length > 0) return;
+          // A fresh run may now have a definition for this term.
+          page.emptyInRun = ctx.progress?.runId;
+        } else if (pendingFailures.length > 0) {
+          // Validate and append the failures with the page that ended them.
+          // A torn record retries both. Saving only the good pages would
+          // group scattered refusals into a false outage on resume.
+          page.failedBefore = pendingFailures.splice(0);
+        }
+        progress.add(page);
         return;
       }
       failure = `HTTP ${res.status}`;
@@ -449,6 +477,7 @@ async function crawlGlossary(
     // One bad page keeps its previous copy instead of ending a long crawl. The
     // crawler itself gives up when many pages fail in a row.
     failures.set(termUrl, failure);
+    if (progress) pendingFailures.push(termUrl);
   };
 
   const fetchWorker = async () => {

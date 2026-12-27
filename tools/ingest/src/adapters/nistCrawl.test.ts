@@ -162,6 +162,93 @@ describe('a crawl split across jobs', () => {
     expect(bundle).toEqual(await crawl({ fetch: site().fetch }));
   });
 
+  it('reuses known 304s but revisits an empty new page on the next run', async () => {
+    const previous = await crawl({
+      fetch: site({ listed: SLUGS.slice(1) }).fetch,
+    });
+    for (const doc of previous.documents) doc.etag = '"prior"';
+    const first = site({ answers: { term_11: 304, term_12: 304 } });
+    await expect(
+      crawl({
+        previous,
+        progress: run('1'),
+        stopAt: Date.now() + 30 * 60_000,
+        fetch: async (options) => {
+          const response = await first.fetch(options);
+          if (options.url.endsWith('/term_10'))
+            return { ...response, body: Buffer.from('<p>No definition</p>') };
+          if (response.status !== 304) return response;
+          expect(options.headers?.['if-none-match']).toBe('"prior"');
+          return { ...response, contentType: '', body: Buffer.alloc(0) };
+        },
+      }),
+    ).rejects.toBeInstanceOf(CrawlPaused);
+    const same = site();
+    await expect(
+      crawl({
+        previous,
+        progress: run('1'),
+        fetch: same.fetch,
+        stopAt: Date.now() + 28 * 60_000,
+      }),
+    ).rejects.toBeInstanceOf(CrawlPaused);
+    expect(same.requested).toEqual(['term_13']);
+    const next = site();
+    const bundle = await crawl({
+      previous,
+      progress: run('2'),
+      fetch: next.fetch,
+    });
+    expect(next.requested).toEqual(['term_10', ...SLUGS.slice(4)]);
+    expect(slugsOf(bundle)).toEqual(SLUGS);
+    expect(bundle.entries.slice(1, 3)).toEqual(previous.entries.slice(0, 2));
+  });
+
+  it('does not turn scattered refusals into a host outage on resume', async () => {
+    const listed = [...SLUGS, 'term_30'];
+    const previous = await crawl({ fetch: site({ listed }).fetch });
+    const answers = Object.fromEntries(
+      SLUGS.filter((_, i) => i % 2 === 0).map((slug) => [slug, 403]),
+    );
+    const first = site({ listed, answers });
+    await expect(
+      crawl({
+        previous,
+        progress: run('1'),
+        fetch: first.fetch,
+        stopAt: Date.now() + (27 + SLUGS.length) * 60_000,
+      }),
+    ).rejects.toBeInstanceOf(CrawlPaused);
+    expect(first.requested).toEqual(SLUGS);
+    const next = site({ listed, answers });
+    expect(
+      await crawl({ previous, progress: run('1'), fetch: next.fetch }),
+    ).toBe(previous);
+    expect(next.requested).toEqual(['term_30']);
+  });
+
+  it('retries a refusal followed only by an empty page before a pause', async () => {
+    const first = site({ answers: { term_10: 403 } });
+    const progress = run('1');
+    await expect(
+      crawl({
+        progress,
+        stopAt: Date.now() + 29 * 60_000,
+        fetch: async (options) => {
+          const response = await first.fetch(options);
+          return options.url.endsWith('/term_11')
+            ? { ...response, body: Buffer.from('<p>Maintenance</p>') }
+            : response;
+        },
+      }),
+    ).rejects.toBeInstanceOf(CrawlPaused);
+    const next = site();
+    expect(slugsOf(await crawl({ progress, fetch: next.fetch }))).toEqual(
+      SLUGS,
+    );
+    expect(next.requested).toEqual(SLUGS);
+  });
+
   it('carries on after a job was killed while writing', async () => {
     const done = await firstJob();
     appendFileSync(file, '\n{"page":{"url":"https://csrc.ni');
@@ -181,19 +268,19 @@ describe('a crawl split across jobs', () => {
 
   it('validates each page before saving it and again when resuming', async () => {
     const progress = run('1');
-    const { fetch } = site({ listed: ['term_10'] });
+    const { fetch } = site({ answers: { term_10: 403 } });
     const invalid = 'invalid\r\nvalidator';
     const badPage = crawl({
       progress,
       fetch: async (options) => {
         const response = await fetch(options);
-        return options.url.includes('/term/')
+        return options.url.endsWith('/term_11')
           ? { ...response, etag: invalid }
           : response;
       },
     });
-    await expect(badPage).rejects.toThrow(/invalid checkpoint page/i);
-    expect(readFileSync(file, 'utf8')).not.toContain('validator');
+    await expect(badPage).rejects.toThrow(/invalid checkpoint page.*term_11/i);
+    expect(readFileSync(file, 'utf8')).not.toMatch(/validator|term_10/);
     appendFileSync(file, '\n{"page":{"url":"not a term"}}\n');
     await expect(crawl({ fetch, progress })).rejects.toThrow(
       /invalid checkpoint page/i,

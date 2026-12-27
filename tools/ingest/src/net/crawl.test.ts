@@ -332,7 +332,13 @@ describe('createCrawler', () => {
       const worker = async () => {
         for (;;) await crawler.fetch({ ...PAGE_OPTIONS, url: PAGE_URL });
       };
-      const workers = Promise.allSettled(Array.from({ length: 8 }, worker));
+      let stoppedAt = Infinity;
+      const workers = Promise.allSettled(
+        Array.from({ length: 8 }, worker),
+      ).then((results) => {
+        stoppedAt = Date.now();
+        return results;
+      });
       await vi.advanceTimersByTimeAsync(60_000);
 
       for (const result of await workers)
@@ -340,6 +346,8 @@ describe('createCrawler', () => {
           reason: { message: 'example.gov failed 10 pages in a row' },
         });
       expect(requests).toBe(21);
+      // The tenth refusal arrives at 20s. At most one turn is already asleep.
+      expect(stoppedAt).toBeLessThanOrEqual(21_000);
     });
 
     it('does not retry a 404', async () => {
