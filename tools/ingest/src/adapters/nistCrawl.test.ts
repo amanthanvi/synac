@@ -130,9 +130,12 @@ describe('a crawl split across jobs', () => {
       progress: run('1'),
       minRequestDelayMs: undefined,
       maxItems: 1,
-      fetch: (options) => {
-        starts.push(Date.now() - NOW.getTime());
-        return index.fetch(options);
+      fetch: async (options) => {
+        starts.push(performance.now());
+        const response = await index.fetch(options);
+        if (options.url.endsWith('/glossary'))
+          await new Promise((resolve) => setTimeout(resolve, 60_000));
+        return response;
       },
     });
     // The fixture spends a minute serving the index. The first and last
@@ -285,6 +288,24 @@ describe('a crawl split across jobs', () => {
     await expect(crawl({ fetch, progress })).rejects.toThrow(
       /invalid checkpoint page/i,
     );
+  });
+
+  it('rejects cached text attributed to a bodyless 304', async () => {
+    await firstJob();
+    const record = readFileSync(file, 'utf8').trim().split('\n').at(-1);
+    if (!record?.includes('"status":200')) throw new Error('Missing page');
+    appendFileSync(file, record.replace('"status":200', '"status":304'));
+    await expect(
+      crawl({ fetch: site().fetch, progress: run('1') }),
+    ).rejects.toThrow(/Invalid checkpoint page while restoring/);
+  });
+
+  it('rejects malformed completion records without logging cache contents', async () => {
+    await firstJob();
+    appendFileSync(file, '\n{"finishedBy":"1","unexpectedKey":true}\n');
+    await expect(
+      crawl({ fetch: site().fetch, progress: run('1') }),
+    ).rejects.toThrow(/^Invalid checkpoint completion record$/);
   });
 
   it('does nothing more in a run that finished, and starts over in the next', async () => {

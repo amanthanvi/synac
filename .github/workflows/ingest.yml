@@ -252,6 +252,8 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.nist == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     env:
       ATTEMPT_PREFIX: ${{ inputs.source == 'nist-rehearsal' && 'nist-fixture-' || 'nist-crawl-' }}${{ github.run_id }}-${{ github.run_attempt }}-
     steps:

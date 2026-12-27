@@ -10,15 +10,24 @@ const DEFLATED = 8;
  */
 export function unzipSingleFile(archive: Buffer, maxBytes: number): Buffer {
   const end = archive.lastIndexOf(END_RECORD);
-  if (end < 0) throw new Error('Not a ZIP archive');
+  if (end < 0 || end + 22 > archive.length)
+    throw new Error('Not a ZIP archive');
   const files = archive.readUInt16LE(end + 10);
   if (files !== 1) throw new Error(`Expected 1 file in the ZIP, got ${files}`);
 
   const entry = archive.readUInt32LE(end + 16);
+  if (entry + 46 > end || archive.readUInt32LE(entry) !== 0x02014b50)
+    throw new Error('Invalid ZIP directory');
   const method = archive.readUInt16LE(entry + 10);
   const expectedCrc = archive.readUInt32LE(entry + 16);
   const packedSize = archive.readUInt32LE(entry + 20);
   const local = archive.readUInt32LE(entry + 42);
+  if (
+    local + 30 > entry ||
+    archive.readUInt32LE(local) !== 0x04034b50 ||
+    archive.readUInt16LE(local + 8) !== method
+  )
+    throw new Error('Invalid ZIP local header');
   const start =
     local +
     30 +
@@ -34,6 +43,8 @@ export function unzipSingleFile(archive: Buffer, maxBytes: number): Buffer {
       ? inflateRawSync(packed, { maxOutputLength: maxBytes })
       : packed;
   if (body.length > maxBytes) throw new Error('ZIP entry exceeds size limit');
+  if (body.length !== archive.readUInt32LE(entry + 24))
+    throw new Error('ZIP size mismatch');
   if (crc32(body) !== expectedCrc) throw new Error('ZIP checksum mismatch');
   return body;
 }

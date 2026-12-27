@@ -73,18 +73,20 @@ const field = z
   .max(8192)
   .regex(/^[^\r\n]*$/);
 const checkpointUrl = field.startsWith(TERM_URL_BASE + TERM_PATH_PREFIX);
-const checkpointPage = z.strictObject({
-  url: checkpointUrl,
-  status: z.union([z.literal(200), z.literal(304)]),
-  contentType: field,
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  etag: field.nullable(),
-  lastModified: field.nullable(),
-  fetchedAt: z.iso.datetime(),
-  parsed: termSchema.nullable(),
-  emptyInRun: field.optional(),
-  failedBefore: z.array(checkpointUrl).optional(),
-});
+const checkpointPage = z
+  .strictObject({
+    url: checkpointUrl,
+    status: z.union([z.literal(200), z.literal(304)]),
+    contentType: field,
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    etag: field.nullable(),
+    lastModified: field.nullable(),
+    fetchedAt: z.iso.datetime(),
+    parsed: termSchema.nullable(),
+    emptyInRun: field.optional(),
+    failedBefore: z.array(checkpointUrl).optional(),
+  })
+  .refine((page) => page.status === 200 || page.parsed === null);
 type NistPage = Omit<z.infer<typeof checkpointPage>, 'status'> & {
   status: number;
 };
@@ -523,7 +525,12 @@ async function crawlGlossary(
     if (!termSlug) continue;
     const documentKey = documentKeyFor(termSlug);
     // A page the index still lists is more likely down than gone.
-    if (page && isGone(page.status) && !listedKeys.has(documentKey)) continue;
+    if (page && isGone(page.status) && !listedKeys.has(documentKey)) {
+      console.warn(
+        `[nist-glossary] unlisted ${documentKey} returned HTTP ${page.status}`,
+      );
+      continue;
+    }
 
     const parsed = page?.parsed;
     if (!page || !parsed) {

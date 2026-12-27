@@ -98,9 +98,12 @@ export async function withProgress<Page extends { url: string }, Result>(
       now.getTime() - Date.parse(meta.startedAt) < MAX_AGE_MS;
     if (fresh) {
       for (const record of rest) {
-        if (record && typeof record === 'object' && 'finishedBy' in record)
-          finished = completion.parse(record);
-        else {
+        if (record && typeof record === 'object' && 'finishedBy' in record) {
+          const parsed = completion.safeParse(record);
+          if (!parsed.success)
+            throw new Error('Invalid checkpoint completion record');
+          finished = parsed.data;
+        } else {
           const { page } = checked(record);
           pages.set(page.url, page);
         }

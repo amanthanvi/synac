@@ -175,12 +175,22 @@ export function createCrawler(input: {
       const turn = previous.then(async () => {
         assertNotRefusing(hostname);
         const last = lastStartByHost.get(hostname);
+        // Wall clocks can jump and timers can wake early. Check elapsed
+        // time on a monotonic clock before releasing each request.
         if (last !== undefined) {
-          const wait = last + delayMs - Date.now();
-          if (wait > 0)
-            await new Promise((resolve) => setTimeout(resolve, wait));
+          // Node otherwise truncates an oversized timer to a single millisecond.
+          if (delayMs > 2_147_483_647)
+            throw new Error('Crawl delay exceeds the supported timer range');
+          const deadline = last + delayMs;
+          for (;;) {
+            const remaining = deadline - performance.now();
+            if (remaining <= 0) break;
+            await new Promise((resolve) =>
+              setTimeout(resolve, Math.ceil(remaining)),
+            );
+          }
         }
-        lastStartByHost.set(hostname, Date.now());
+        lastStartByHost.set(hostname, performance.now());
       });
       turns.set(hostname, turn);
       await turn;

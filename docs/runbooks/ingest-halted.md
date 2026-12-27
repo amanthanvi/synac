@@ -13,8 +13,8 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - After an upstream outage clears, use "Re-run failed jobs" within three days,
   before the saved diffs expire. "Re-run all jobs" can reuse a diff from the
   earlier attempt when its source then fails.
-- After merging a fix, start a new run with `source` left empty. A re-run uses
-  the old commit.
+- After merging a fix, start a new run. A re-run uses the old commit. Leave
+  `source` empty for weekly sources or select `nist-csrc-glossary` for NIST.
 - To test the handoff, dispatch with `source` set to `nist-rehearsal`. Two
   jobs share an isolated fixture cache for this attempt. The second must
   recover the first page and request only the second. Neither contacts NIST.
@@ -31,6 +31,10 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   and attempt. If all four jobs pause, start another run with source `nist-csrc-glossary`
   within a week. Resuming requires a saved Actions cache. If that cache was
   evicted, the crawler starts over without changing the existing bundle.
+- If only verification failed after the crawl finished, or a rehearsal
+  failed, use "Re-run all jobs" on that NIST run. Each attempt needs its
+  own checkpoint. Retrying verification alone cannot create one. A live
+  retry can reuse the saved pages from the same run.
 - For `Invalid checkpoint page while saving`, check the named page and its
   response metadata. That record was rejected before writing. For an invalid
   saved record or `refusing to overwrite`, inspect the
@@ -40,7 +44,8 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   restarting. This loses the cached work, but leaves the bundle intact.
 - The `nist-crawl-result` artifact holds the finished NIST diff for 14 days,
   even when `content:check` rejects it. Review every removal against the
-  index and the finishing job's response before publishing.
+  index and the finishing job's `unlisted <document key> returned HTTP`
+  lines before publishing. Investigate renames separately.
 - A failing adapter prints a failure line naming the source slug and the error
   in the "Regenerate bundle" step. Typical causes are a changed upstream
   HTML or JSON layout, an upstream outage, or a moved URL.
@@ -59,11 +64,12 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - `[crawl] retry` lines are NIST pages that timed out, lost their connection, or
   answered 429, 500, 502, 503 or 504. The crawler tries a page three times. After
   a third transient failure on a term page, its entry stays as it was.
-- `failed 10 pages in a row` means NIST is down or refusing the crawler. The job
-  stops without replacing the bundle. The next job retries the failed streak.
-  Isolated refusals followed by a saved page keep the previous copy for this
+- Isolated refusals followed by a saved page keep the previous copy for this
   crawl. A permanent fetch error such as an unexpected content type can stop
   every part at the same URL. Check the response and adapter before retrying.
+- `failed 10 pages in a row` means NIST is down or refusing the crawler. The
+  next job retries the failed streak from saved pages. The current bundle update
+  stops and nothing is written.
 - If `pnpm content:check` reports `is stale`, `corpus hash`,
   `unknown or suppressed entry` or `is not a live entry`, the source changed
   its entries and needs a new tagging run. See [Releasing](../RELEASING.md).
@@ -76,7 +82,8 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
 - Upstream outage: re-run the `Ingest` workflow later. It still has a
   `workflow_dispatch` trigger with an optional `source` input.
 - Parser drift: fix the adapter in `tools/ingest/src/adapters/` (tests live
-  next to each adapter).
+  next to each adapter). Bump `ADAPTER_VERSION` for NIST parser changes so
+  the next run reprocesses pages saved by the old parser.
 - Broken source: set `"enabled": false` in `content/sources/<slug>.json` via
   PR; its content stops being served after the next sync, and the adapter is
   skipped.
