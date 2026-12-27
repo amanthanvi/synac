@@ -84,6 +84,7 @@ jobs:
             echo "No taxonomy or assignment change; strict tagging check skipped."
           else
             pnpm content:check:strict
+            pnpm tagging:check:live
           fi
 
       - name: Build

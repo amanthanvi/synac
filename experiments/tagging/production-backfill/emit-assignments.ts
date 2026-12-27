@@ -1230,7 +1230,7 @@ async function currentCorpus(rootDir: string): Promise<{
   if (!loaded.ok) throw new Error(loaded.errors.join('\n'));
   const compiled = compileContent(
     { ...loaded.input, tagAssignments: undefined },
-    { allowUnreleasedTagging: true },
+    { allowUnreleasedTagging: true, strictTagging: true },
   );
   if (!compiled.ok) throw new Error(compiled.errors.join('\n'));
   const sensesByEntry = new Map<

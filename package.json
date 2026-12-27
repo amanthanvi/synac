@@ -34,6 +34,7 @@
     "test:scripts": "node --test scripts/gate-changed.test.mjs",
     "test:convex": "vitest run -c vitest.convex.config.ts",
     "tagging:check": "corepack pnpm --dir experiments/tagging/synthetic-reference run check && corepack pnpm --dir experiments/tagging/production-backfill run check",
+    "tagging:check:live": "corepack pnpm --dir tools/content exec tsx --test ../../experiments/tagging/synthetic-reference/live-content.test.ts",
     "format": "corepack pnpm -r format",
     "version:check": "node scripts/checkVersions.mjs",
     "convex:dev": "convex dev",

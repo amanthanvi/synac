@@ -36,11 +36,10 @@ regenerates `content/generated/*` bundles and opens a PR when content changed.
   on a term page, that page's entry stays as it was.
 - `failed 10 pages in a row` means NIST is down or refusing the crawler. The run
   stops and nothing is written.
-- If `pnpm content:check` reports `is stale`, `corpus hash`,
-  `unknown or suppressed entry` or `is not a live entry`, the source changed
-  its entries and needs a new tagging run. See [Releasing](../RELEASING.md).
-  For `is not a live entry`, also replace the example in `content/tags.json`.
-  Treat other content schema failures as adapter bugs.
+- Review warnings about stale automatic tags and missing examples. Only
+  affected automatic tags are dropped. Ordinary ingest can proceed. Update
+  examples and reference quotes in the next [tagging release](../RELEASING.md).
+  Editing `content/tags.json` on its own invalidates the taxonomy hash.
 
 ## Mitigation
 

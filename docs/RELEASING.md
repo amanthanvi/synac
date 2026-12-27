@@ -64,9 +64,12 @@ assignments, manifests, hashes, and aggregate reports enter Git.
 4. Emit `content/tag-assignments.json` and its deterministic report with
    `emit-assignments.ts`. Never edit the artifact by hand.
 5. Review added/removed pairs, per-Tag counts, corpus coverage, provenance
-   hashes, and any explicit removal records; then run `pnpm gate` and
-   `pnpm content:check:strict`.
-6. Merge through the normal content PR. CI runs the strict check on every pull
+   hashes and any explicit removal records. Run `pnpm gate`,
+   `pnpm content:check:strict` and `pnpm tagging:check:live`. The last command
+   verifies frozen reference quotes and rubric anchors against live entries.
+   Refresh outdated controls before releasing tags. Ordinary content edits
+   and takedowns run the harness unit tests without requiring frozen quotes.
+6. Merge through the normal content PR. CI runs both release checks on every pull
    request that changes `content/tags.json` or `content/tag-assignments.json`.
    Deployment stages and verifies the complete generation before the atomic
    activation described above.
