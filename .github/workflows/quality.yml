@@ -42,9 +42,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # The suite runs headless, so it needs only the headless shell. Lighthouse
-      # uses the Chrome that ships with the runner image.
+      # uses the Chrome that ships with the runner image. That Chrome also brings
+      # every library Chromium needs. `--with-deps` would add only CJK, Thai, and
+      # bitmap fonts, from an apt mirror that has taken minutes to serve them.
       - name: Install Playwright chromium
-        run: pnpm --filter @synac/e2e exec playwright install --with-deps --only-shell chromium
+        run: pnpm --filter @synac/e2e exec playwright install --only-shell chromium
 
       - name: Start local Convex backend
         run: |
