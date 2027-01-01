@@ -43,7 +43,8 @@ const AREAS = {
     /^vitest\.convex\.config\.ts$/,
   ],
   content: [/^content\//, /^tools\/content\//],
-  // The synthetic reference test compiles the live content.
+  // Check the tagging tools on content changes. Frozen reference quotes
+  // are checked separately on tagging releases and reference changes.
   tagging: [/^experiments\/tagging\//, /^content\//, /^tools\/content\//],
 };
 

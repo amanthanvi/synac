@@ -44,9 +44,8 @@ jobs:
         run: CONVEX_AGENT_MODE=anonymous npx convex dev --once
 
       # The steps below are `pnpm gate`, split for clearer logs. Keep this list
-      # and the `gate` script in package.json identical, with one exception:
-      # CI lints with `lint:strict`. It is the same lint as `pnpm lint`, but it
-      # also fails on warnings, which stay advisory in a local gate.
+      # and the `gate` script in package.json aligned. CI also checks tagging
+      # releases strictly and enforces zero lint warnings.
       - name: Lint (no warnings)
         run: pnpm lint:strict
 
@@ -72,6 +71,25 @@ jobs:
         run: pnpm content:check && pnpm content:history
         env:
           SYNAC_ASSIGNMENTS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+      # Tagging releases check both the corpus and live controls. Changes
+      # to the reference harness or its evidence also check live controls.
+      - name: Check tagging releases and reference controls
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          release=$(git diff --name-only "$BASE_SHA" HEAD -- content/tags.json content/tag-assignments.json)
+          reference=$(git diff --name-only "$BASE_SHA" HEAD -- \
+            'experiments/tagging/synthetic-reference/*.ts' \
+            'experiments/tagging/synthetic-reference/*.json' \
+            experiments/tagging/served-model-bakeoff/{input,expected}.json)
+          if [ -n "$release" ]; then
+            pnpm content:check:strict
+          fi
+          if [ -n "$release$reference" ]; then
+            pnpm tagging:check:live
+          fi
 
       - name: Build
         run: pnpm build

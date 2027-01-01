@@ -47,6 +47,8 @@ backend that the Convex CLI downloads and runs for you.
   `origin/main`. Use it while you iterate.
 - `pnpm gate` runs the full verification gate. Run it before every PR.
 - `pnpm content:check` validates and compiles `content/` only.
+- `pnpm content:check:strict` also fails when the content has drifted from the
+  last tagging run or misses a release floor. Run it before a tagging release.
 - `pnpm test:convex` runs the backend test suite with convex-test. No running
   backend needed.
 - `pnpm ingest -- --source rfc4949` regenerates one source bundle from
@@ -67,8 +69,11 @@ backend that the Convex CLI downloads and runs for you.
 9. `pnpm content:history`
 10. `pnpm build`
 
-CI runs the same list, so a green local gate means a green CI. Run the gate
-before you push, not after CI tells you.
+CI uses `pnpm lint:strict` for the lint step. Pull requests that change
+`content/tags.json` or `content/tag-assignments.json` also run
+`pnpm content:check:strict` and `pnpm tagging:check:live`. Changes to the
+synthetic reference code, controls or benchmark inputs also run the live
+check. Run the gate before pushing.
 
 `pnpm gate` does not run the end-to-end suite. The `Quality` workflow runs
 that.
