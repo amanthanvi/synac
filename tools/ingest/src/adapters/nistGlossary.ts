@@ -343,11 +343,12 @@ export async function runNistGlossary(
       throw new Error(
         `NIST glossary term fetch produced no result for ${termUrl}`,
       );
-    if (isGone(res.status)) continue;
-
     const termSlug = termSlugFromUrl(termUrl);
     if (!termSlug) continue;
     const documentKey = documentKeyFor(termSlug);
+    // A page the index still lists is more likely down than gone.
+    if (isGone(res.status) && !listedKeys.has(documentKey)) continue;
+
     const parsed =
       res.status === 200 ? parseNistTermPage(res.body.toString('utf8')) : null;
     if (!parsed) {
@@ -363,7 +364,7 @@ export async function runNistGlossary(
       const kept = (reused?.entries ?? []).filter(
         (entry) => !seenEntryKeys.has(`${entry.entryType}:${entry.slug}`),
       );
-      if (res.status === 304) readPages += 1;
+      if (res.status === 304 && reused) readPages += 1;
       else if (kept.length > 0 || res.status !== 200) {
         console.warn(
           `[nist-glossary] ${kept.length > 0 ? 'kept the previous copy of' : 'skipped'} ${termUrl}: ${

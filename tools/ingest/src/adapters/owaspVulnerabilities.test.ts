@@ -261,8 +261,15 @@ describe('owasp entries survive a bad crawl', () => {
   };
   const firstRun = () => run(null, good, undefined, otherGood);
 
+  it('rejects a 304 without a saved page to reuse', async () => {
+    await expect(run(null, { status: 304, body: '' })).rejects.toThrow(
+      /no page could be read/,
+    );
+  });
+
   it.each([
     ['answers 503', { status: 503, body: 'Unavailable' }],
+    ['answers 404 but is still listed', { status: 404, body: 'Not found' }],
     ['no longer parses', { status: 200, body: '<p>Moved</p>' }],
   ])('keeps the previous entry when its page %s', async (_name, page) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

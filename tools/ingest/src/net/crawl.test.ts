@@ -308,7 +308,8 @@ describe('createCrawler', () => {
       vi.useFakeTimers();
       vi.setSystemTime(0);
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      // Nine failures, a good page that resets the count, then only failures.
+      // Nine failures, a good page that resets the count, then ten failures
+      // while one more successful response is still in flight.
       const statuses = [...Array.from({ length: 9 }, () => 403), 200];
       let requests = 0;
       const crawler = createCrawler({
@@ -318,6 +319,11 @@ describe('createCrawler', () => {
           if (options.url.endsWith('/robots.txt'))
             return Promise.resolve(response(options.url, '', 404));
           requests += 1;
+          // This success arrives after the tenth refusal, before the next slot.
+          if (requests === 11)
+            return new Promise((resolve) =>
+              setTimeout(() => resolve(response(options.url, '', 200)), 10_500),
+            );
           return Promise.resolve(
             response(options.url, '', statuses.shift() ?? 403),
           );
@@ -333,7 +339,7 @@ describe('createCrawler', () => {
         expect(result).toMatchObject({
           reason: { message: 'example.gov failed 10 pages in a row' },
         });
-      expect(requests).toBe(20);
+      expect(requests).toBe(21);
     });
 
     it('does not retry a 404', async () => {
