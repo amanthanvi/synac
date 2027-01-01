@@ -101,6 +101,7 @@ User-Agent:
 ```sh
 (
   set -eu
+  drift=0
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" |
@@ -120,14 +121,16 @@ User-Agent:
       [.prefixes[] | .ipv4Prefix // .ipv6Prefix]
       | if length == 0 then error("no published addresses") else sort[] end
     ' "$dir/vendor.json" >"$dir/vendor.txt"
-    if diff "$dir/live.txt" "$dir/vendor.txt"; then echo same; fi
+    if diff "$dir/live.txt" "$dir/vendor.txt"; then echo same; else drift=1; fi
   }
   compare Claude-SearchBot https://claude.com/crawling/bots.json
   compare OAI-SearchBot https://openai.com/searchbot.json
+  exit "$drift"
 )
 ```
 
-Each crawler must print `same`. If the lists differ, edit the address list in
+Each crawler must print `same`, and the command exits 0 only then. If the lists
+differ, edit the address list in
 rule 5 under **Firewall → Configure**. An error, or a missing `same`, means the
 check did not finish, so fix that first.
 
