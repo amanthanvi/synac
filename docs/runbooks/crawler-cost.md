@@ -129,10 +129,9 @@ User-Agent:
 )
 ```
 
-Each crawler must print `same`, and the command exits 0 only then. If the lists
-differ, edit the address list in
-rule 5 under **Firewall → Configure**. An error, or a missing `same`, means the
-check did not finish, so fix that first.
+The command exits 0 only when both crawlers print `same`. If it lists address
+differences, edit the address list in rule 5 under **Firewall → Configure**. If
+it stops with a curl or jq error, the check did not finish, so fix that first.
 
 ## Check that visitors still get through
 
