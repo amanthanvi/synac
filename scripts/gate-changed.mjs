@@ -20,7 +20,7 @@ const NO_CHECKS = [
   /^\.github\//,
   /^\.agents\//,
   /^[^/]+\.md$/,
-  /^(LICENSE|CITATION\.cff|skills-lock\.json|lighthouserc\.json)$/,
+  /^(LICENSE|CITATION\.cff|lighthouserc\.json)$/,
   /^\.(gitignore|gitleaks\.toml|env\.example)$/,
 ];
 
