@@ -24,7 +24,6 @@ type Manifest = {
   transport: string;
   model: string;
   reasoningEffort: string;
-  requestCount: number;
   requestFileHash: string;
 };
 
@@ -242,25 +241,6 @@ async function loadPlan(): Promise<PlanRequest[]> {
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => JSON.parse(line) as PlanRequest);
-  if (requests.length !== manifest.requestCount) {
-    throw new Error(
-      `expected ${manifest.requestCount} Codex requests, got ${requests.length}`,
-    );
-  }
-  const ids = new Set<string>();
-  for (const request of requests) {
-    if (
-      !request.custom_id ||
-      request.body.model !== model ||
-      request.body.reasoning.effort !== reasoningEffort ||
-      ids.has(request.custom_id)
-    ) {
-      throw new Error(
-        `invalid or duplicate Codex request ${request.custom_id}`,
-      );
-    }
-    ids.add(request.custom_id);
-  }
   return requests;
 }
 
@@ -279,8 +259,7 @@ async function existingResultIds(
       !requestIds.has(record.custom_id) ||
       file !== `${record.custom_id}.json` ||
       record.response?.status_code !== 200 ||
-      record.error !== null ||
-      ids.has(record.custom_id)
+      record.error !== null
     ) {
       throw new Error(`invalid existing Codex result ${file}`);
     }

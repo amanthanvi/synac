@@ -1,21 +1,18 @@
 # Production tag backfill
 
 One-off, offline classification of the compiled SynAc corpus. The selected
-served candidate is `gpt-5.6-terra` at `max` effort. Two OpenAI Batch passes
+served candidate is `gpt-5.6-terra` at `max` effort. Two Codex CLI passes
 reverse both Entry and Tag order. Only matching, evidence-valid `AUTO`
 decisions with confidence at least 98 advance to adversarial review. A model
 disagreement never writes content.
 
-The credential is read only from `OPENAI_API_KEY`. Request/response JSONL is
-ignored; durable manifests bind it by SHA-256. This is event-triggered, not a
-scheduled job. Corpus or rubric changes require a new generation.
+Transport files are ignored; the durable manifest binds the request file by
+SHA-256. This is event-triggered, not a scheduled job. Corpus or rubric changes
+require a new generation.
 
-API generation v1 used 20 Entries per request. It completed at the provider but
-634 of 672 responses exhausted the 16,000 combined output/reasoning-token
-ceiling, so it emitted no candidates. API generation v2 was stopped after the
-owner moved inference to the ChatGPT subscription. The active `codex-v1`
-generation restores 20-Entry chunks and runs Terra Max through `codex exec`;
-API submission is mechanically disabled for this generation.
+An earlier API generation emitted no candidates: 634 of 672 responses exhausted
+its 16,000 combined output/reasoning-token ceiling. The active `codex-v1`
+generation keeps 20-Entry chunks, and API submission is disabled for it.
 
 ```powershell
 corepack pnpm --filter @synac/content-tools exec tsx ../../experiments/tagging/production-backfill/openai-batch.ts prepare
@@ -38,9 +35,8 @@ corepack pnpm --dir tools/content exec tsx ../../experiments/tagging/production-
 
 The runner reviews five Terra candidates per call, appends every attempt to
 `local-review-progress-v4.jsonl`, and resumes that deterministic call sequence.
-The earlier v1-v3 progress files are retained as forensic ledgers; their schema
-smokes produced invalid abstentions or non-percent confidence and are never
-loaded by the v4 runner. V4 supplies explicit rule ID/text objects and pins each response tuple
+Earlier schemas produced invalid abstentions or non-percent confidence, so V4
+supplies explicit rule ID/text objects and pins each response tuple
 to the candidate's exact rule IDs, local index, evidence sense keys, and
 verdict-dependent evidence requirements. Confidence is constrained to 75,
 90, 95, 98, or 100 for sourced decisions and exactly 0 for ABSTAIN. Before a full run, use

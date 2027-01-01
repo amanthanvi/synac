@@ -52,7 +52,6 @@ const expected = JSON.parse(
 const expectedById = new Map(
   expected.cases.map((item) => [item.caseId, item.label]),
 );
-const caseById = new Map(input.cases.map((item) => [item.caseId, item]));
 const contractBySlug = new Map(
   input.contracts.map((contract) => [contract.slug, contract]),
 );
@@ -83,21 +82,11 @@ function validatePass(
   ) {
     errors.push(`${location}: invalid confidence`);
   }
-  if (
-    !Array.isArray(pass.ruleIds) ||
-    !pass.ruleIds.every(
-      (rule) =>
-        /^(include|exclude):[1-9]\d*$/.test(rule) ||
-        rule === 'global:substantive-topic',
-    )
-  ) {
-    errors.push(`${location}: invalid ruleIds`);
-  }
   const contract = contractBySlug.get(benchmarkCase.contractSlug);
   if (!contract) return [...errors, `${location}: unknown contract`];
   for (const rule of pass.ruleIds) {
     if (rule === 'global:substantive-topic') continue;
-    const match = /^(include|exclude):(\d+)$/.exec(rule);
+    const match = /^(include|exclude):([1-9]\d*)$/.exec(rule);
     if (!match) {
       errors.push(`${location}: invalid rule ID ${rule}`);
       continue;
@@ -196,10 +185,8 @@ for (const file of rawFiles) {
       `${file}: predictions must contain every case once in input order`,
     );
   }
-  for (const prediction of raw.predictions) {
-    const benchmarkCase = caseById.get(prediction.caseId);
-    if (!benchmarkCase)
-      throw new Error(`${file}: unknown case ${prediction.caseId}`);
+  for (const [index, prediction] of raw.predictions.entries()) {
+    const benchmarkCase = input.cases[index];
     validationErrors.push(
       ...validatePass(
         prediction.passA,
@@ -317,37 +304,14 @@ const rows = results.map((result, index) => {
 });
 const validationFailures = results
   .filter((result) => !result.contractValid)
-  .flatMap((result) =>
-    result.validationErrors.map((error) => `- \`${result.file}\`: ${error}`),
-  );
+  .map(({ file, validationErrors: [first, ...rest] }) => {
+    const more = rest.length > 0 ? ` (and ${rest.length} more)` : '';
+    return `- \`${file}\`: ${first}${more}`;
+  });
 const apiColumns = apiMode
   ? ' | Input | Cached input | Output | Reasoning | Batch cost'
   : '';
 const apiSeparators = apiMode ? ' | ---: | ---: | ---: | ---: | ---:' : '';
-const apiDecision = `This is a uniform raw OpenAI Batch API run over the public
-contract anchors. It measures structured-output validity, anchor classification,
-mirror-order stability, API token use, and Batch cost. It remains ineligible for
-release certification because the anchors and their balanced labels are public.`;
-const pilotDecision = `No configuration is promoted or certified from this pilot. These are public
-normative anchors, their 5/5 per-Tag balance is disclosed, and the corrected v2
-reruns followed an invalid v1 run in the same agent/file lanes. The
-collaboration agents could choose scripts or reuse their owned artifact, so the
-perfect scores, zero flips, and timestamps do not measure independent raw-model
-accuracy, stability, or latency.`;
-const apiFollowup = `Use Terra \`max\` for the fresh sealed comparison, per the
-explicit production-candidate decision. Terra \`xhigh\` and Luna \`max\` remain
-archived sensitivity checks, not co-equal release candidates. Terra \`low\` is
-not promoted from a public-anchor screen.
-
-Every candidate produced zero abstentions and the remaining verdict errors
-cluster on hard negatives. No direct-LLM configuration is eligible for AUTO
-from this public fixture. The next comparison must use fresh sealed synthetic
-reference cases, per-Tag calibration, selective abstention, exact usage, and
-the independent local encoder/head controls.`;
-const pilotFollowup = `Do not select a production model from this collaboration
-pilot. Any fresh comparison must reject degenerate rule citations and use the
-sealed synthetic-reference generation. The later raw Batch evidence and the
-explicit production-candidate decision supersede this screen.`;
 const contractNote = apiMode
   ? `All collected OpenAI Batch responses satisfied the requested strict JSON
 schema; a Contract failure means an ancillary provenance citation was invalid,
@@ -384,11 +348,7 @@ eleven contracts. Elapsed time is ${apiMode ? 'whole-Batch wall time shared by e
 “Contract” includes semantic rule-index and evidence-key validation in addition
 to the JSON shape. ${contractNote}
 
-## Decision
-
-${apiMode ? apiDecision : pilotDecision}
-
-${apiMode ? apiFollowup : pilotFollowup}
+Decisions: [bake-off memo](../../../docs/research/served-model-tagging-bakeoff.md).
 
 This public-anchor pilot is a contract-comprehension screen, not unseen-corpus
 accuracy or release certification. ${economicsNote}

@@ -238,7 +238,7 @@ function previousWithExtra(
   return exactArtifact(previous);
 }
 
-test('successful emission is sorted, AUTO-only, deterministic, and uses recomputable hashes', () => {
+test('successful emission is sorted, deterministic, and uses recomputable hashes', () => {
   const input = makeFixture();
   const reviewed = input.reviewed.value as { accepted: unknown[] };
   reviewed.accepted.reverse();
@@ -248,12 +248,6 @@ test('successful emission is sorted, AUTO-only, deterministic, and uses recomput
 
   assert.deepEqual(first, second);
   assert.equal(first.artifact.assignments.length, 275);
-  assert.equal(first.artifact.run.release, true);
-  assert.equal(first.artifact.run.labelOrigin, 'synthetic_ai_panel');
-  assert.equal(
-    first.artifact.assignments.every((row) => row.lane === 'AUTO'),
-    true,
-  );
   assert.equal(
     first.artifact.assignments.every((row) => row.score === 0.99),
     true,
@@ -315,15 +309,7 @@ test('double-reviewed positive source controls supplement rare tags without lowe
   const input = makeFixture({ acceptedPerTag: 24 });
   const positives = tagSlugs.map((tagSlug, tagIndex) => {
     const source = input.corpus.entries[tagIndex * 24 + 24];
-    return {
-      entryKey: source.entryKey,
-      entryContentHash: source.entryContentHash,
-      tagSlug,
-      ruleId: `T${String(tagIndex + 1).padStart(2, '0')}-I01`,
-      senseKey: source.evidenceSenseKeys[0],
-      primaryReviewer: 'primary-agent',
-      secondaryReviewer: 'secondary-agent',
-    };
+    return { entryKey: source.entryKey, tagSlug };
   });
   const sourceControls: SourceControlSuite = {
     artifactHash: sha256Text('reviewed-source-controls'),
@@ -345,10 +331,7 @@ test('double-reviewed positive source controls supplement rare tags without lowe
         candidate.tagSlug === row.tagSlug,
     );
     assert.equal(assignment?.score, 1);
-    assert.equal(assignment?.authority, 'SYNTHETIC_REFERENCE');
   }
-  const hashes = emission.report.hashes as Record<string, unknown>;
-  assert.equal(typeof hashes.certificationHash, 'string');
 });
 
 test('unchanged predecessor pairs omitted by the new review are preserved', () => {

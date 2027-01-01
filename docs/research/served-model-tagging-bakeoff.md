@@ -332,6 +332,11 @@ comparison:
    evaluated under an explicitly frozen verdict-only contract or after a new
    provenance-contract generation.
 
+A later production-candidate decision narrowed this list to Terra `max` alone.
+Terra `xhigh` and Luna `max` remain archived sensitivity checks, not co-equal
+release candidates. Any fresh comparison must also reject degenerate rule
+citations, meaning runs that only ever cite the first inclusion or exclusion rule.
+
 Terra `low` remains the fully contract-valid served floor, not a finalist: Luna
 `max` dominates its verdict quality and cost, while Terra `xhigh` dominates its
 quality for a modest absolute pilot cost. Keep it only as a control if the

@@ -30,19 +30,7 @@ eleven contracts. Elapsed time is agent-session wall time, not raw Responses API
 to the JSON shape. A Contract failure means an ancillary provenance citation was invalid,
 not that the verdict was missing or malformed.
 
-## Decision
-
-No configuration is promoted or certified from this pilot. These are public
-normative anchors, their 5/5 per-Tag balance is disclosed, and the corrected v2
-reruns followed an invalid v1 run in the same agent/file lanes. The
-collaboration agents could choose scripts or reuse their owned artifact, so the
-perfect scores, zero flips, and timestamps do not measure independent raw-model
-accuracy, stability, or latency.
-
-Do not select a production model from this collaboration
-pilot. Any fresh comparison must reject degenerate rule citations and use the
-sealed synthetic-reference generation. The later raw Batch evidence and the
-explicit production-candidate decision supersede this screen.
+Decisions: [bake-off memo](../../../docs/research/served-model-tagging-bakeoff.md).
 
 This public-anchor pilot is a contract-comprehension screen, not unseen-corpus
 accuracy or release certification. The collaboration runner does not expose billable input, cached-input,

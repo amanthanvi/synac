@@ -264,13 +264,9 @@ async function smoke() {
     method: 'POST',
     body: JSON.stringify(responseBody(config, 'a', input, [input.cases[0]])),
   });
-  const output = body.output as Array<{
-    type: string;
-    content?: Array<{ type: string; text?: string }>;
-  }>;
-  const outputText = output
-    .flatMap((item) => item.content ?? [])
-    .find((item) => item.type === 'output_text')?.text;
+  const outputText = extractOutputText(
+    body as NonNullable<BatchRecord['response']>['body'],
+  );
   if (!outputText)
     throw new Error('smoke response did not contain output_text');
   const parsed = JSON.parse(outputText) as { decisions?: Decision[] };
@@ -433,11 +429,7 @@ async function status() {
   console.log(JSON.stringify(safeBatches, null, 2));
 }
 
-function extractOutputText(
-  body: BatchRecord['response'] extends null
-    ? never
-    : NonNullable<BatchRecord['response']>['body'],
-) {
+function extractOutputText(body: NonNullable<BatchRecord['response']>['body']) {
   return body.output
     .flatMap((item) => item.content ?? [])
     .find((item) => item.type === 'output_text')?.text;

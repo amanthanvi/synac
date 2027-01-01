@@ -169,7 +169,7 @@ async function apiJson(path: string, init: RequestInit = {}) {
   return body;
 }
 
-async function corpusPackets(): Promise<{
+export async function corpusPackets(): Promise<{
   contentVersion: string;
   corpusHash: string;
   entries: EntryPacket[];
@@ -206,7 +206,7 @@ async function corpusPackets(): Promise<{
   };
 }
 
-async function loadRubric(): Promise<Rubric> {
+export async function loadRubric(): Promise<Rubric> {
   return JSON.parse(
     await readFile(
       `${rootDir}/experiments/tagging/served-model-bakeoff/input.json`,
