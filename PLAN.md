@@ -10,7 +10,7 @@ Current sources of truth:
 
 - Architecture: `docs/architecture/overview.md` (GitOps content model,
   Convex serving layer, CI-run ingest)
-- Product background: `SPEC.md`
+- Product: `apps/web/PRODUCT.md`
 - Direction: `ROADMAP.md`
 - Operations: `docs/RELEASING.md` + `docs/runbooks/`
 - Public-site design: `apps/web/DESIGN.md` + `apps/web/PRODUCT.md`

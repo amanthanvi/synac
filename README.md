@@ -101,7 +101,7 @@ Start here:
 
 ## Project docs
 
-- Product/spec: `SPEC.md`
+- Product: `apps/web/PRODUCT.md`
 - Ops + runbooks: `docs/` (index: `docs/README.md`)
 
 ## Content & licensing

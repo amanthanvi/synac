@@ -1,6 +1,6 @@
 # SynAc (monorepo) — Agent Notes
 
-Source of truth: `docs/architecture/overview.md` (architecture) + `SPEC.md` (product background).
+Source of truth: `docs/architecture/overview.md` (architecture) + `apps/web/PRODUCT.md` (product).
 
 ## Stack
 

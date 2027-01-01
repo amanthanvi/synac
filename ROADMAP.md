@@ -2,7 +2,7 @@
 
 This roadmap is intentionally high-level. Day-to-day planning happens in GitHub issues.
 
-For the product/spec view, see `SPEC.md`.
+For what the product is and who it serves, see `apps/web/PRODUCT.md`.
 
 ## Now
 

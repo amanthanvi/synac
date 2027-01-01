@@ -38,6 +38,24 @@ deployment when changes land on `main`. Git history is the audit log.
   (`allowedUse`, `attributionRequirements`, `contentMode`) and `enabled: true`
   before their bundles are served. See `docs/content/licensing.md`.
 
+## Editorial wording
+
+- A summary is one or two neutral sentences, with no marketing.
+- A definition is concise and in the present tense, and does not define a term by
+  repeating it.
+- Titles use sentence case, except for proper nouns. Acronyms are uppercase in
+  titles and lowercase in slugs.
+
+## Trust tiers
+
+`trustTier` ranks sources. When several say nearly the same thing, the most
+trusted one supplies the wording.
+
+- `TIER1`: standards bodies and government publications (NIST, NICCS, RFCs).
+- `TIER2`: recognized security organizations and vendor documentation (OWASP,
+  MITRE ATT&CK).
+- `TIER3`: other reputable references. No current source uses it.
+
 ## Source license fields
 
 | Field                       | Required | Purpose                                                                             |

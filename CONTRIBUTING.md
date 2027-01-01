@@ -65,8 +65,8 @@ Start here: `docs/contributing/local-dev.md`.
   `pnpm --filter @synac/e2e test:e2e` against a local stack. See
   `docs/contributing/local-dev.md`.
 - If behavior changes, update the docs that describe it: `README.md`,
-  `docs/**`, and `content/README.md`. `SPEC.md` and `PLAN.md` are historical
-  records; do not update them for new work.
+  `docs/**`, and `content/README.md`. `PLAN.md` is a historical record; do not
+  update it for new work.
 
 ## Code style (public web)
 

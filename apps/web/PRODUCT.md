@@ -18,6 +18,10 @@ SynAc (synac.app) is a public, internet-facing cybersecurity glossary with clear
 
 Senses (multiple meanings) are first-class — one entry carries several sourced meanings with direct links. Every definition carries citations, source metadata, and license notes. Terms and acronyms are distinct types with canonical routing (`/term/*`, `/acronym/*`). Tags are a curated taxonomy, not a folksonomy. Neighboring glossaries give one unsourced definition; SynAc's mechanism is provenance-backed disambiguation.
 
+## Out of Scope
+
+No accounts or profiles, no user-submitted content, no ads or paywalls, no threat-intelligence feeds or alerts, and no languages other than English.
+
 ## Operating Context
 
 Looked up mid-task from a browser, often beside terminals, ticket queues, or documents; sessions are short and purposeful. Content is ingested from authoritative sources (e.g. NIST, MITRE ATT&CK, ETSI) under their licenses; attribution and license notes are a legal and ethical requirement of display, not decoration.
