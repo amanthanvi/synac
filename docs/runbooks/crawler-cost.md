@@ -9,17 +9,19 @@ Two things keep that down: the Vercel Firewall, and links that do not prefetch.
 
 ## Live firewall settings
 
-Set on 2026-12-23 on the `synac-web` Vercel project. The settings live in
-Vercel, not in this repo. Update this table when you change them.
+Set on 2026-12-23 on the `synac-web` Vercel project, with rule 5 added on
+2027-01-01. The settings live in Vercel, not in this repo. Update this table
+when you change them.
 
-| Order | Setting                              | Action    | Matches                                                             |
-| ----- | ------------------------------------ | --------- | ------------------------------------------------------------------- |
-| 1     | Rule `Bypass: robots, sitemaps, RSS` | bypass    | GET and HEAD on `/robots.txt`, every sitemap, `/changelog/rss.xml`  |
-| 2     | Rule `Bypass: public API`            | bypass    | any method under `/api/`                                            |
-| 3     | Rule `Bypass: link previews`         | bypass    | GET and HEAD from preview User-Agents (Slack, Discord, WhatsApp...) |
-| 4     | Rule `Bypass: Applebot from Apple`   | bypass    | GET and HEAD, User-Agent contains `Applebot`, network is AS714      |
-| 5     | Managed ruleset Bot Protection       | challenge | traffic that does not behave like a browser, except verified bots   |
-| 6     | Managed ruleset AI Bots              | deny      | known AI crawlers                                                   |
+| Order | Setting                              | Action    | Matches                                                                                          |
+| ----- | ------------------------------------ | --------- | ------------------------------------------------------------------------------------------------ |
+| 1     | Rule `Bypass: robots, sitemaps, RSS` | bypass    | GET and HEAD on `/robots.txt`, every sitemap, `/changelog/rss.xml`                               |
+| 2     | Rule `Bypass: public API`            | bypass    | any method under `/api/`                                                                         |
+| 3     | Rule `Bypass: link previews`         | bypass    | GET and HEAD from preview User-Agents (Slack, Discord, WhatsApp...)                              |
+| 4     | Rule `Bypass: Applebot from Apple`   | bypass    | GET and HEAD, User-Agent contains `Applebot`, network is AS714                                   |
+| 5     | Rule `Bypass: AI search crawlers`    | bypass    | GET and HEAD from Claude-SearchBot and OAI-SearchBot, each from its vendor's published addresses |
+| 6     | Managed ruleset Bot Protection       | challenge | traffic that does not behave like a browser, except verified bots                                |
+| 7     | Managed ruleset AI Bots              | deny      | known AI crawlers                                                                                |
 
 Vercel does not bill challenged or denied requests as CDN Requests or Fast Data
 Transfer. A bypassed request skips every later rule and ruleset, but not
@@ -39,13 +41,20 @@ Why each bypass exists:
   copy one. If that happens, narrow the rule.
 - **Applebot.** It feeds Siri and Spotlight search, but Vercel lists it as an AI
   crawler. The network condition keeps out copies of its User-Agent.
+- **AI search crawlers.** Claude-SearchBot and OAI-SearchBot index pages for
+  search in Claude and ChatGPT. AI Bots denies them by default. The rule needs
+  both the User-Agent and an address the vendor publishes, so a copied
+  User-Agent alone does not match. The training crawlers ClaudeBot and GPTBot
+  stay denied.
 
-The rule ids begin with `rule_test_bypass_`. They were created as header-gated
-test rules, and Vercel keeps the first id. They are the live rules.
+The ids of rules 1 to 4 begin with `rule_test_bypass_`. They were created as
+header-gated test rules, and Vercel keeps the first id. They are the live rules.
 
-AI Bots also denies AI search and assistant agents, such as OAI-SearchBot,
-Claude-SearchBot, and ChatGPT-User. To let one back in, add a bypass rule for
-it, and remove it from `apps/web/src/app/robots.ts` if it is listed there.
+AI Bots still denies other AI agents, such as ChatGPT-User. To let one in, add
+it to rule 5 with its vendor's published addresses, and remove it from
+`apps/web/src/app/robots.ts` if it is listed there. Claude-SearchBot and
+OAI-SearchBot are not listed there, so the `*` group applies to them: every
+public page is allowed and `/api` is not.
 
 ## Read the settings
 
@@ -82,6 +91,31 @@ hours at most.
 Group by `clientUserAgent`, `asnName`, `route`, or `clientJa4Digest` to find a
 source. Bot Protection matches appear as `managed_bot_filter`.
 
+## Keep the AI search addresses current
+
+The vendors change their address lists. If one drifts, its crawler is denied
+again with no other symptom. Compare the live rule with the published lists once
+a month, and whenever the metrics show `deny` or `challenge` for either
+User-Agent:
+
+```sh
+live=$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" \
+  "https://api.vercel.com/v1/security/firewall/config/active?projectId=$PROJECT_ID&teamId=$TEAM_ID")
+compare() {
+  echo "== $1 (< live only, > published only)"
+  diff \
+    <(jq -r --arg ua "$1/" '.rules[] | select(.name == "Bypass: AI search crawlers")
+      | .conditionGroup[].conditions | select(any(.[]; .value == $ua))
+      | .[] | select(.type == "ip_address") | .value[]' <<<"$live" | sort) \
+    <(curl -sSL "$2" | jq -r '.prefixes[] | .ipv4Prefix // .ipv6Prefix' | sort) &&
+    echo same
+}
+compare Claude-SearchBot https://claude.com/crawling/bots.json
+compare OAI-SearchBot https://openai.com/searchbot.json
+```
+
+If they differ, edit the address list in rule 5 under **Firewall → Configure**.
+
 ## Check that visitors still get through
 
 ```sh
@@ -94,7 +128,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://synac.app/about                
 
 Open a page in a real browser too. curl cannot imitate Googlebot, because Vercel
 verifies the crawler's network. Read the metrics for `Googlebot` and `bingbot`
-User-Agents instead, and expect `allow`.
+User-Agents instead, and expect `allow`. The same applies to `Claude-SearchBot`
+and `OAI-SearchBot`, where the expected result is `bypass` on ordinary pages.
 
 ## Roll back
 
