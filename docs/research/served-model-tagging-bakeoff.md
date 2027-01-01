@@ -4,6 +4,12 @@
 **Source access date:** 2026-08-09
 **Scope:** sparse, offline, multi-label cybersecurity tagging; no human annotation or adjudication.
 
+> **Update, December 2026:** the synthetic-reference panel this memo recommends
+> was retired after a 7-job pilot, and the comparison it plans never ran. The
+> released tags come from the
+> [production backfill](../../experiments/tagging/production-backfill/README.md).
+> The panel's code and protocol are at commit `26b1f671e`.
+
 ## Recommendation
 
 Keep the already-resolved **local, evidence-bound synthetic-reference panel**
@@ -29,7 +35,7 @@ P4 Llama3.1:8b ----+            v
 The model names above are **candidate roles, not measured winners**. The first
 reference qualification must determine whether each local lane passes the
 frozen control, format, stability, and disagreement gates in
-[AI-only adjudication](./ai-adjudication-substitute.md). A lane that fails is
+the AI-only adjudication protocol. A lane that fails is
 replaced or remains a non-decisive challenger; it is never rescued by calling
 its output correct.
 

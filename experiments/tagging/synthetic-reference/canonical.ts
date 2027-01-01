@@ -41,22 +41,3 @@ export function sha256(value: string | Uint8Array): string {
 export function hashCanonical(value: unknown): string {
   return sha256(canonicalJson(value));
 }
-
-export function isSha256(value: unknown): value is string {
-  return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);
-}
-
-export function seededOrder(seed: string, value: string): string {
-  return sha256(`${seed}\0${value}`);
-}
-
-export function normalizeWhitespace(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ');
-}
-
-export function normalizeConcept(value: string): string {
-  return normalizeWhitespace(value)
-    .toLocaleLowerCase('en-US')
-    .replace(/[^\p{Letter}\p{Number}]+/gu, ' ')
-    .trim();
-}

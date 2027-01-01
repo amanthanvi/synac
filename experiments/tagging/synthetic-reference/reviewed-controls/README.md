@@ -1,8 +1,12 @@
 # Reviewed source controls
 
-This directory accepts source-verifiable controls for the frozen 11-tag rubric.
-It contains no control data by default. Reviewers author exactly one optional
-file per tag, named `<tag-slug>.json`; the builder rejects any foreign JSON file.
+These are source-verified Entry/Tag decisions, one file per tag, named
+`<tag-slug>.json`. There are 25 positive and 25 negative rows for each of the 11
+tags, 550 in total. The emitter assigns the positive rows directly, at score 1.0.
+The loader rejects any other JSON file.
+
+The release report records the hash of every file here, and `pnpm tagging:check`
+fails when one changes. Editing a row therefore needs a new tag release.
 
 ## File schema
 
@@ -26,7 +30,7 @@ file per tag, named `<tag-slug>.json`; the builder rejects any foreign JSON file
 }
 ```
 
-Every object is strict: extra or missing properties fail the build. The file's
+Every object is strict: extra or missing properties are rejected. The file's
 `tagId` and `tagSlug` must match its frozen rubric tag and file name.
 
 ## Evidence rules
@@ -42,16 +46,22 @@ Every object is strict: extra or missing properties fail the build. The file's
   than 60 words.
 - Reviewer IDs must be nonempty, trimmed, and distinct. Two reviewers attest to
   the source/rubric entailment; model output is not review evidence.
-- One Entry/tag cell may occur only once. Conflicting polarities, repeated rows,
-  and overlap with a public anchor all fail.
+- One Entry/tag cell may occur only once. Conflicting polarities and repeated
+  rows fail.
+- Do not add derived fields, such as entry hashes, to these files.
 
-Exactly 25 positive and 25 negative reviewed rows per tag combine with the five
-positive and five negative public anchors to produce 30/30 controls per tag and
-660 overall. Fewer rows remain an explicit shortfall. More than 30 combined
-controls in either polarity fail; quotas are never satisfied by fabrication or
-silent truncation.
+## How the rows were reviewed
 
-The builder derives `entryHash`, `controlId`, and the deterministic 15/15
-qualification split. It forces every reviewed-control concept family into the
-development partition and hashes each raw reviewed file into both the control
-artifact and manifest code binding. Do not add derived fields to source files.
+Each row has two distinct reviewers: `primary-lane-a` with `secondary-lane-c` for
+200 rows, `primary-lane-b` with `secondary-lane-a` for 200, and `primary-lane-c`
+with `secondary-lane-b` for 150. Rows were revised until both accepted, so the
+final 550 of 550 is not an agreement rate and must not be presented as one. This
+is a synthetic reference, not human gold or proof of semantic accuracy.
+
+## Retired model panel
+
+A panel of local models was once meant to label 1,500 Entries. It stopped after a
+7-job pilot, and no released tag depends on it. Its code, protocol and hashes are
+at commit `26b1f671e`, which is also needed to read the pilot's encrypted records
+kept outside Git. That generation's manifest hash is
+`sha256:9c134ed97d45ba4a386c00084d366a1f37f6cdb8dd0784def3b6bfddea7cdf90`.
