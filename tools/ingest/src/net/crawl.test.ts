@@ -197,6 +197,36 @@ describe('createCrawler', () => {
     ).toHaveLength(1);
   });
 
+  it('rechecks the interval if a timer wakes early', async () => {
+    vi.useFakeTimers();
+    const starts: number[] = [];
+    const crawler = createCrawler({
+      userAgent: 'test',
+      paceRobots: true,
+      minDelayMs: 10_000,
+      fetchImpl: ({ url }) => {
+        starts.push(performance.now());
+        return Promise.resolve(response(url, ''));
+      },
+    });
+    const schedule = globalThis.setTimeout;
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    timer.mockImplementationOnce((callback, ms) =>
+      schedule(callback, Number(ms) - 1),
+    );
+    try {
+      const request = crawler.fetch({
+        ...PAGE_OPTIONS,
+        url: 'https://example.gov/page',
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await request;
+      expect(starts).toEqual([0, 10_000]);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
   it('honors a Crawl-delay larger than the configured minimum', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
@@ -332,7 +362,13 @@ describe('createCrawler', () => {
       const worker = async () => {
         for (;;) await crawler.fetch({ ...PAGE_OPTIONS, url: PAGE_URL });
       };
-      const workers = Promise.allSettled(Array.from({ length: 8 }, worker));
+      let stoppedAt = Infinity;
+      const workers = Promise.allSettled(
+        Array.from({ length: 8 }, worker),
+      ).then((results) => {
+        stoppedAt = Date.now();
+        return results;
+      });
       await vi.advanceTimersByTimeAsync(60_000);
 
       for (const result of await workers)
@@ -340,6 +376,8 @@ describe('createCrawler', () => {
           reason: { message: 'example.gov failed 10 pages in a row' },
         });
       expect(requests).toBe(21);
+      // The tenth refusal arrives at 20s. At most one turn is already asleep.
+      expect(stoppedAt).toBeLessThanOrEqual(21_000);
     });
 
     it('does not retry a 404', async () => {

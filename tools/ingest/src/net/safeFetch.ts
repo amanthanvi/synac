@@ -142,6 +142,7 @@ async function withAbort<T>(
 
 export async function safeFetch(
   options: SafeFetchOptions,
+  beforeRequest?: (hostname: string) => Promise<void>,
 ): Promise<SafeFetchResult> {
   const allowedHosts = options.allowedHosts
     .map((h) => h.trim().toLowerCase())
@@ -155,13 +156,24 @@ export async function safeFetch(
 
   for (let i = 0; i <= options.maxRedirects; i += 1) {
     const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), options.timeoutMs);
+    const started = Date.now();
+    let t = setTimeout(() => controller.abort(), options.timeoutMs);
 
     try {
       await withAbort(
         assertSafeHostname(current.hostname, allowedHosts, controller.signal),
         controller.signal,
       );
+
+      // Pace each HTTP hop after DNS, including redirects. Waiting for a turn
+      // must not consume the time budget for DNS and the response body.
+      if (beforeRequest) {
+        clearTimeout(t);
+        const remaining = options.timeoutMs - (Date.now() - started);
+        if (remaining <= 0) throw new DOMException('Timed out', 'TimeoutError');
+        await beforeRequest(current.hostname);
+        t = setTimeout(() => controller.abort(), remaining);
+      }
 
       const response = await fetch(current.toString(), {
         redirect: 'manual',

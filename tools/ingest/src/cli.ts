@@ -6,6 +6,10 @@
  *   pnpm --filter @synac/ingest-tools ingest -- --all
  *   pnpm --filter @synac/ingest-tools ingest -- --list [--source <slug>]
  *
+ * A crawl too long for one job takes `--progress <file>`, which keeps finished
+ * pages, and `--minutes <n>`, which stops it in time to hand over. Run the same
+ * command again to carry on. No bundle is written until every page is done.
+ *
  * `--list` prints the ingestable source slugs as a JSON array without fetching
  * anything; the scheduled workflow builds its per-source job matrix from it.
  *
@@ -13,7 +17,7 @@
  * the files byte-identical, so the scheduled workflow only opens a PR when
  * something really changed.
  */
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -23,7 +27,8 @@ import {
   type SourceFile,
 } from '@synac/content-tools';
 
-import type { Adapter } from './bundle.js';
+import type { Adapter, AdapterContext } from './bundle.js';
+import { CrawlPaused } from './progress.js';
 import { runRfc4949 } from './adapters/rfc4949.js';
 import { runNistGlossary } from './adapters/nistGlossary.js';
 import { runNiccsGlossary } from './adapters/niccsGlossary.js';
@@ -63,6 +68,7 @@ async function loadSource(slug: string): Promise<SourceFile | null> {
 
 async function runSource(
   source: SourceFile,
+  limits: Pick<AdapterContext, 'progress' | 'stopAt'>,
 ): Promise<'updated' | 'unchanged' | 'skipped'> {
   if (!isIngestable(source)) return 'skipped';
   const adapter = ADAPTERS[source.ingest.adapter];
@@ -78,10 +84,15 @@ async function runSource(
     previous,
     maxItems: source.ingest.maxItems ?? 10000,
     now: new Date(),
+    ...limits,
   });
 
   if (previous && bundle === previous) return 'unchanged';
-  await writeFile(bundlePath, `${JSON.stringify(bundle, null, 2)}\n`);
+  // A cancelled write must leave the checked-in bundle intact. Keep the
+  // temporary file beside it so the final rename stays on one filesystem.
+  const pending = `${bundlePath}.${process.pid}.tmp`;
+  await writeFile(pending, `${JSON.stringify(bundle, null, 2)}\n`);
+  await rename(pending, bundlePath);
   return 'updated';
 }
 
@@ -112,6 +123,43 @@ if (!all && !requested) {
   process.exit(1);
 }
 
+function flagValue(name: string): string | undefined {
+  const index = args.indexOf(name);
+  if (index < 0) return undefined;
+  const value = args[index + 1];
+  if (value && !value.startsWith('--')) return value;
+  console.error(`usage: ${name} needs a value`);
+  process.exit(1);
+}
+
+const progressPath = flagValue('--progress');
+const minutes = flagValue('--minutes');
+if (
+  minutes !== undefined &&
+  (!Number.isFinite(Number(minutes)) || Number(minutes) <= 0)
+) {
+  console.error('usage: --minutes needs a positive number');
+  process.exit(1);
+}
+if (minutes && !progressPath) {
+  console.error('usage: --minutes requires --progress to save completed pages');
+  process.exit(1);
+}
+if (progressPath && (all || requested !== 'nist-csrc-glossary')) {
+  console.error('usage: --progress requires --source nist-csrc-glossary');
+  process.exit(1);
+}
+const limits = {
+  progress: progressPath
+    ? {
+        path: path.resolve(progressPath),
+        runId: process.env.GITHUB_RUN_ID ?? `local-${Date.now()}`,
+        attempt: process.env.GITHUB_RUN_ATTEMPT,
+      }
+    : undefined,
+  stopAt: minutes ? Date.now() + Number(minutes) * 60_000 : undefined,
+};
+
 const slugs = all
   ? (await readdir(path.join(contentDir, 'sources')))
       .filter((f) => f.endsWith('.json'))
@@ -127,9 +175,13 @@ for (const slug of slugs) {
     continue;
   }
   try {
-    const outcome = await runSource(source);
+    const outcome = await runSource(source, limits);
     console.log(`${outcome === 'updated' ? '✳' : '·'} ${slug}: ${outcome}`);
   } catch (error) {
+    if (error instanceof CrawlPaused) {
+      console.log(`· ${slug}: ${error.message}`);
+      continue;
+    }
     failures += 1;
     console.error(`✗ ${slug}: ${(error as Error).message}`);
   }
