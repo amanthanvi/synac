@@ -61,7 +61,7 @@ public page is allowed and `/api` is not.
 Use a Vercel token with access to the team. Do not print it.
 
 ```sh
-curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" \
+printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" | curl -fsS -H @- \
   "https://api.vercel.com/v1/security/firewall/config/active?projectId=$PROJECT_ID&teamId=$TEAM_ID" |
   jq '{version, managedRules, rules: [.rules[] | {id, name, active, action}]}'
 ```
@@ -99,22 +99,37 @@ a month, and whenever the metrics show `deny` or `challenge` for either
 User-Agent:
 
 ```sh
-live=$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" \
-  "https://api.vercel.com/v1/security/firewall/config/active?projectId=$PROJECT_ID&teamId=$TEAM_ID")
-compare() {
-  echo "== $1 (< live only, > published only)"
-  diff \
-    <(jq -r --arg ua "$1/" '.rules[] | select(.name == "Bypass: AI search crawlers")
-      | .conditionGroup[].conditions | select(any(.[]; .value == $ua))
-      | .[] | select(.type == "ip_address") | .value[]' <<<"$live" | sort) \
-    <(curl -sSL "$2" | jq -r '.prefixes[] | .ipv4Prefix // .ipv6Prefix' | sort) &&
-    echo same
-}
-compare Claude-SearchBot https://claude.com/crawling/bots.json
-compare OAI-SearchBot https://openai.com/searchbot.json
+(
+  set -eu
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" |
+    curl -fsS -H @- -o "$dir/live.json" \
+      "https://api.vercel.com/v1/security/firewall/config/active?projectId=$PROJECT_ID&teamId=$TEAM_ID"
+
+  compare() {
+    echo "== $1 (< live only, > published only)"
+    curl -fsSL -o "$dir/vendor.json" "$2"
+    jq -r --arg ua "$1/" '
+      [.rules[] | select(.active and .name == "Bypass: AI search crawlers")
+        | .conditionGroup[].conditions | select(any(.[]; .value == $ua))
+        | .[] | select(.type == "ip_address") | .value[]]
+      | if length == 0 then error("no live addresses") else sort[] end
+    ' "$dir/live.json" >"$dir/live.txt"
+    jq -r '
+      [.prefixes[] | .ipv4Prefix // .ipv6Prefix]
+      | if length == 0 then error("no published addresses") else sort[] end
+    ' "$dir/vendor.json" >"$dir/vendor.txt"
+    if diff "$dir/live.txt" "$dir/vendor.txt"; then echo same; fi
+  }
+  compare Claude-SearchBot https://claude.com/crawling/bots.json
+  compare OAI-SearchBot https://openai.com/searchbot.json
+)
 ```
 
-If they differ, edit the address list in rule 5 under **Firewall → Configure**.
+Each crawler must print `same`. If the lists differ, edit the address list in
+rule 5 under **Firewall → Configure**. An error, or a missing `same`, means the
+check did not finish, so fix that first.
 
 ## Check that visitors still get through
 
