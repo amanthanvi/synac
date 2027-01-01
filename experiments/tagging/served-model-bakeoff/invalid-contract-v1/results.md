@@ -4,15 +4,19 @@ Benchmark hash: `7a0cca606bfe41fbaf9b300cbebdae4fef0a6d75323d598d37237eb651da3db
 
 | Rank | Model         | Effort | Schema | Balanced accuracy | Macro-F1 | Worst Tag | Abstain | Mirror flips | Elapsed |
 | ---: | ------------- | ------ | ------ | ----------------: | -------: | --------: | ------: | -----------: | ------: |
-|    1 | gpt-5.6-luna  | high   | PASS   |             97.3% |    97.3% |     80.0% |    0.0% |         0.0% |  333.5s |
-|    2 | gpt-5.6-terra | xhigh  | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  150.5s |
-|    3 | gpt-5.6-luna  | xhigh  | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  242.5s |
-|    4 | gpt-5.6-luna  | max    | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  300.3s |
-|    5 | gpt-5.6-terra | low    | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  144.3s |
-|    6 | gpt-5.6-luna  | low    | PASS   |             80.0% |    79.9% |     50.0% |    0.0% |         0.0% |   45.8s |
-|    7 | gpt-5.6-terra | high   | FAIL   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |   52.9s |
-|    8 | gpt-5.6-terra | medium | FAIL   |             95.5% |    95.5% |     80.0% |    0.0% |         0.0% |  338.7s |
-|    9 | gpt-5.6-luna  | medium | FAIL   |             94.5% |    94.5% |     70.0% |    0.0% |         0.0% |  210.4s |
+|    1 | gpt-5.6-terra | max    | PASS   |             97.3% |    97.3% |     80.0% |    0.0% |         0.0% |  317.4s |
+|    2 | gpt-5.6-luna  | high   | PASS   |             97.3% |    97.3% |     80.0% |    0.0% |         0.0% |  333.5s |
+|    3 | gpt-5.6-terra | xhigh  | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  150.5s |
+|    4 | gpt-5.6-luna  | xhigh  | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  242.5s |
+|    5 | gpt-5.6-luna  | max    | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  300.3s |
+|    6 | gpt-5.6-terra | low    | PASS   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |  144.3s |
+|    7 | gpt-5.6-luna  | low    | PASS   |             80.0% |    79.9% |     50.0% |    0.0% |         0.0% |   45.8s |
+|    8 | gpt-5.6-terra | high   | FAIL   |             96.4% |    96.4% |     80.0% |    0.0% |         0.0% |   52.9s |
+|    9 | gpt-5.6-terra | medium | FAIL   |             95.5% |    95.5% |     80.0% |    0.0% |         0.0% |  338.7s |
+|   10 | gpt-5.6-luna  | medium | FAIL   |             94.5% |    94.5% |     70.0% |    0.0% |         0.0% |  210.4s |
+
+The original report left out `terra-max`. Its row was added later from the raw
+file, which is in Git history at commit `58deafee7` with the other raw outputs.
 
 ## Validation failures
 
